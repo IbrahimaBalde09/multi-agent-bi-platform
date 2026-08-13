@@ -1,0 +1,31 @@
+# --- Coeur applicatif (app_flask.py) ---
+flask
+pandas
+openpyxl          # lecture des fichiers .xlsx/.xls (pandas.read_excel)
+plotly
+python-dotenv
+scikit-learn
+reportlab         # export PDF du rapport IA
+
+# --- IA & agents ---
+langchain
+langchain-ollama   # fournisseur LLM local (developpement)
+langchain-groq     # fournisseur LLM cloud gratuit (production, voir utils/llm_provider.py)
+langgraph
+
+# --- Serveur de production ---
+gunicorn
+
+# --- MCP (Model Context Protocol) ---
+# Version epinglee volontairement : mcp 2.0 (sorti en 2026) modifie l'API
+# FastMCP et casse mcp_server/server.py. Ne pas mettre a jour sans adapter
+# le code du serveur en consequence.
+mcp==1.9.4
+
+# --- Optionnel / herite (legacy/) ---
+# Uniquement necessaire si vous relancez les scripts PostgreSQL historiques
+# de legacy/app/db/ ou legacy/agents/mcp/ -- le flux principal de
+# l'application utilise SQLite (aucune base externe requise). Voir README.md.
+sqlalchemy
+psycopg2-binary
+duckdb

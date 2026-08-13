@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>Importer un dataset</title>
+
+    <link
+        rel="stylesheet"
+        href="{{ url_for('static', filename='style.css') }}"
+    >
+</head>
+
+<body>
+
+<div class="container">
+
+    <header>
+        <h1>Importer un dataset</h1>
+
+        <p>
+            Charge un fichier CSV ou Excel afin de lancer
+            son contrôle qualité et son analyse automatique.
+        </p>
+    </header>
+
+    <section>
+
+        <h2>Sélection du fichier</h2>
+
+        <form
+            method="POST"
+            enctype="multipart/form-data"
+        >
+
+            <div class="upload-zone">
+
+                <label for="dataset">
+                    Fichier CSV, XLSX ou XLS
+                </label>
+
+                <input
+                    id="dataset"
+                    type="file"
+                    name="dataset"
+                    accept=".csv,.xlsx,.xls"
+                    required
+                >
+
+                <p>
+                    Formats acceptés : CSV, XLSX et XLS.
+                </p>
+
+            </div>
+
+            <button type="submit">
+                Charger et prévisualiser
+            </button>
+
+        </form>
+
+    </section>
+
+    {% if error %}
+
+    <div class="error">
+        <strong>Erreur :</strong>
+        {{ error }}
+    </div>
+
+    {% endif %}
+
+    {% if summary %}
+
+    <section>
+
+        <h2>Résumé du fichier</h2>
+
+        <div class="cards">
+
+            <div class="card">
+                <h3>Lignes</h3>
+                <p>{{ summary.row_count }}</p>
+            </div>
+
+            <div class="card">
+                <h3>Colonnes</h3>
+                <p>{{ summary.column_count }}</p>
+            </div>
+
+            <div class="card">
+                <h3>Valeurs manquantes</h3>
+                <p>{{ summary.missing_values }}</p>
+            </div>
+
+            <div class="card">
+                <h3>Doublons</h3>
+                <p>{{ summary.duplicate_rows }}</p>
+            </div>
+
+        </div>
+
+    </section>
+
+    <section>
+
+        <h2>Colonnes détectées</h2>
+
+        <div class="report-container">
+
+            <div class="report-header">
+                schema.txt
+            </div>
+
+            <div class="report-content">
+                {{ summary.columns | join(", ") }}
+            </div>
+
+        </div>
+
+    </section>
+
+    {% endif %}
+
+    {% if preview_html %}
+
+    <section>
+
+        <h2>Aperçu des données</h2>
+
+        <div class="table-wrapper">
+            {{ preview_html | safe }}
+        </div>
+
+    </section>
+
+    {% endif %}
+
+    <a href="{{ url_for('dashboard') }}">
+        Retour au dashboard
+    </a>
+
+</div>
+
+</body>
+</html>

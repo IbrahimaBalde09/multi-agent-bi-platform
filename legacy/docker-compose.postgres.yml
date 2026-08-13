@@ -1,0 +1,29 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: bi_postgres
+    environment:
+      POSTGRES_DB: bi_platform
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  flask_app:
+    build: .
+    container_name: multi_agent_bi_app
+    ports:
+      - "5000:5000"
+    depends_on:
+      - postgres
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: bi_platform
+      DB_USER: postgres
+      DB_PASSWORD: postgres123
+
+volumes:
+  postgres_data:

@@ -1,0 +1,36 @@
+# Secrets et configuration locale
+.env
+.env.*
+!.env.example
+
+# Environnements Python
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+
+# Données et fichiers générés par l'application à l'exécution
+uploads/*
+!uploads/.gitkeep
+cleaned_data/*
+!cleaned_data/.gitkeep
+dataset_databases/*
+!dataset_databases/.gitkeep
+reports/*
+!reports/.gitkeep
+
+# Outils / IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Tests
+.pytest_cache/
+.coverage
+htmlcov/
