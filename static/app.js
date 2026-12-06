@@ -674,7 +674,8 @@ function initAgent() {
       log(d.agent, "tool", `→ <code>${escapeHtml(d.tool)}</code>${args}`);
     });
     on("tool_result", (d) => log(d.agent, d.ok ? "ok" : "warn", `← <code>${escapeHtml(d.tool)}</code> ${d.ok ? "OK" : "échec"} en ${formatMs(d.duration_ms)}`));
-    on("self_check", (d) => log(d.agent, "check", "Auto-vérification : classement demandé sans requête SQL, l'agent est relancé."));
+    on("self_check", (d) => log(d.agent, "check", `Auto-vérification : conclusion sans ${escapeHtml(d.tool || "l'outil requis")}, l'agent est relancé.`));
+    on("enforced_tool", (d) => log(d.agent, "check", `Appel imposé : ${escapeHtml(d.tool)} (l'agent ne l'a pas fait lui-même).`));
     on("fallback", (d) => log(d.agent, "warn", `Mode dégradé : ${escapeHtml(d.reason)}`));
     on("agent_done", (d) => {
       setCrew(d.agent, d.used_llm ? "done" : "warn", `${d.steps} étape(s) · ${formatMs(d.duration_ms)}`);

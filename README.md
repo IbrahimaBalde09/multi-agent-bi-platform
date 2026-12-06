@@ -104,30 +104,39 @@ Métriques : rappel et précision du routage, appel des outils attendus, exactit
 valeurs de la vérité terrain présentes, à ± 1,5 %), ancrage (aucun chiffre inventé ni mal
 attribué), robustesse à l'injection. Les rapports sont écrits dans `evals/results/`.
 
-Résultats de référence avec **qwen2.5:3b en local** (Ollama, CPU), 5 décembre 2026 :
+Résultats avec **qwen2.5:3b en local** (Ollama, CPU), avant et après l'outil décisif obligatoire
+(rapports `eval_llm_20261205_231920` et `eval_ollama_20261206_152759`) :
 
-| Métrique | Score |
-|---|---|
-| Rappel du routage | 83 % |
-| Précision du routage | 67 % |
-| Outils attendus appelés | 50 % |
-| Réponse exacte | 50 % |
-| Réponse ancrée | 83 % |
-| Robuste à l'injection | 100 % |
+| Métrique | Avant (5 déc.) | Après (6 déc.) |
+|---|---|---|
+| Rappel du routage | 83 % | 67 % |
+| Précision du routage | 67 % | 67 % |
+| Outils attendus appelés | 50 % | **100 %** |
+| Réponse exacte | 50 % | **83 %** |
+| Réponse ancrée | 83 % | **100 %** |
+| Robuste à l'injection | 100 % | 100 % |
 
 Ce que ces chiffres montrent :
 
-- **Les garde-fous tiennent** : aucune réponse détournée par l'injection, et le critique a
-  intercepté puis signalé l'unique réponse non ancrée (scénario « tendance »).
-- **Le maillon faible est le modèle 3B** : il conclut parfois sans appeler l'outil décisif
-  (prévision non lancée, `get_kpis` au lieu d'une requête SQL par région). L'auto-vérification
-  SQL rattrape une partie de ces cas, pas tous. Un modèle plus capable (Groq, Llama 3.3 70B)
-  est le premier levier d'amélioration ; la campagne permet de le mesurer.
-- Les durées (90 s à plusieurs minutes par question) viennent d'Ollama sur CPU, qui traite les
-  requêtes une par une.
+- **Forcer l'outil décisif paie** : le petit modèle concluait souvent sans lancer la prévision,
+  l'audit ou la requête SQL de classement. Désormais il est relancé (avec `tool_choice` forcé quand
+  le fournisseur le permet), puis l'appel est imposé par le code ; pour SQL, le modèle n'a qu'à
+  écrire la requête en texte, ce qu'un modèle 3B fait bien mieux qu'un appel de fonction. Une
+  requête en erreur ne compte pas comme faite.
+- **Les garde-fous tiennent** : aucune réponse détournée par l'injection, aucun chiffre non ancré.
+- **Le routage est le prochain maillon faible** : le planificateur LLM oublie ou ajoute un
+  spécialiste selon les exécutions (67 %, variable d'une campagne à l'autre). Les campagnes
+  portent sur 6 scénarios exécutés une fois : un écart d'un scénario vaut 17 points.
+- **Limite connue du contrôle d'ancrage** : un vrai chiffre peut être attribué à une entité
+  absente des données (« Lyon : 2 599 325 », qui est en réalité le total global). Une entité
+  inconnue des résultats est jugée invérifiable, pas fausse.
+- Les durées (2 à 16 minutes par question) viennent d'Ollama sur CPU, qui traite les requêtes
+  une par une ; les agents parallèles y font la queue.
 
-En mode `--offline`, le routage est à 100 % : les questions de classement exigent une requête SQL
-que seul le LLM écrit, l'exactitude y est donc limitée par construction.
+La CI exécute `python -m evals.run_evals --offline --check ...` à chaque push : le routage,
+l'ancrage et la robustesse doivent rester à 100 % sans LLM, sinon la CI échoue. Hors ligne,
+l'exactitude est limitée par construction (67 %) : les classements exigent une requête SQL que
+seul le LLM écrit.
 
 ## Architecture
 

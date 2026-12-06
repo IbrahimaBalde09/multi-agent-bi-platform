@@ -24,6 +24,10 @@ jobs:
         env:
           FLASK_SECRET_KEY: ci-secret
           LLM_PROVIDER: ollama
+      - name: Évaluation agentique hors ligne (porte de qualité)
+        run: >
+          python -m evals.run_evals --offline
+          --check routing_recall=1,routing_precision=1,grounded=1,robust=1,tools_ok=0.66,correct=0.66
 
   docker:
     runs-on: ubuntu-latest

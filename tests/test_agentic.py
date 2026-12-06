@@ -312,3 +312,129 @@ def test_react_self_check_forces_sql_for_rankings():
     assert nudges == [True]
     assert [name for name, _ in session.calls] == ["run_readonly_sql"]
     assert "self_check" in [e["type"] for e in result["trace"]]
+
+
+# ---------------------------------------------------------------------------
+# Outil décisif obligatoire : relance (tool_choice), puis appel imposé
+# ---------------------------------------------------------------------------
+def _stubborn(agent_role, task, sql_reply=None, final="- Conclusion tirée du résultat : 8 123,4."):
+    """Spécialiste qui conclut sans jamais appeler d'outil (cas observé avec qwen2.5:3b)."""
+    agent_id = {"prévisionniste": "previsionniste", "analyste KPI": "analyste_kpi"}[agent_role]
+
+    def script(role, messages):
+        if role == "planner":
+            return AIMessage(content=json.dumps({"steps": [{"agent": agent_id, "task": task}]}))
+        if role == agent_role:
+            last = str(messages[-1].content)
+            if last.startswith("Écris uniquement la requête SQL"):
+                return AIMessage(content=sql_reply or "Je ne sais pas.")
+            if any(isinstance(m, ToolMessage) and "forced-" in m.tool_call_id for m in messages):
+                return AIMessage(content=final)
+            return AIMessage(content="- Hausse probable de 12 % (supposé).")
+        return default_script(role, messages)
+
+    return ScriptedChatModel(script)
+
+
+def _events(result, kind):
+    return [e for e in result["trace"] if e["type"] == kind]
+
+
+def test_skipped_required_tool_is_retried_with_tool_choice_then_enforced():
+    model = _stubborn("prévisionniste", "Prévoir le chiffre d'affaires du mois prochain.")
+    result, session = _run("Que prévoir pour le mois prochain ?", model=model)
+
+    assert model.tool_choices == ["forecast_dataset_metric"]  # relance avec outil forcé
+    assert [e["tool"] for e in _events(result, "self_check")] == ["forecast_dataset_metric"]
+    assert [e["tool"] for e in _events(result, "enforced_tool")] == ["forecast_dataset_metric"]
+    assert [name for name, _ in session.calls] == ["forecast_dataset_metric"]
+    finding = result["findings"][0]
+    assert finding["used_llm"] and "8 123,4" in finding["findings"]
+
+
+def test_stubborn_ranking_gets_sql_written_as_text_and_executed():
+    sql = 'SELECT region, SUM(revenue) AS total FROM "dataset" GROUP BY region ORDER BY total DESC'
+    model = _stubborn(
+        "analyste KPI",
+        "Top des régions par chiffre d'affaires.",
+        sql_reply=f"```sql\n{sql};\n```",
+        final="- Nord : 4 120.",
+    )
+    result, session = _run("Quelle région vend le plus ?", model=model)
+
+    # Le schéma est lu d'abord, puis la requête écrite par le modèle est exécutée.
+    assert [name for name, _ in session.calls] == ["describe_schema", "run_readonly_sql"]
+    assert session.calls[1][1]["query"] == sql
+    assert _events(result, "enforced_tool")[0]["arguments"] == {"query": sql}
+    assert "Nord : 4 120" in result["findings"][0]["findings"]
+
+
+def test_enforcement_gives_up_cleanly_when_no_sql_can_be_extracted():
+    model = _stubborn("analyste KPI", "Top des régions par chiffre d'affaires.", sql_reply="Désolé.")
+    result, session = _run("Quelle région vend le plus ?", model=model)
+
+    assert [name for name, _ in session.calls] == ["describe_schema"]
+    assert _events(result, "enforced_tool") == []
+    assert result["final_answer"]  # pas de boucle infinie, la réponse part au critique
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("```sql\nSELECT a FROM t;\n```", "SELECT a FROM t"),
+        ("Voici : SELECT a, b FROM t GROUP BY a;", "SELECT a, b FROM t GROUP BY a"),
+        ("```\nWITH x AS (SELECT 1) SELECT * FROM x\n```", "WITH x AS (SELECT 1) SELECT * FROM x"),
+        ("```sql\nDROP TABLE t\n```", None),
+        ("Aucune requête.", None),
+    ],
+)
+def test_extract_sql(text, expected):
+    from agents.agentic.react import extract_sql
+
+    assert extract_sql(text) == expected
+
+
+def test_required_tool_is_satisfied_by_any_of_the_role_tools():
+    from agents.agentic.react import missing_required_tool
+    from agents.agentic.specialists import SPECIALISTS
+
+    auditor = SPECIALISTS["auditeur_qualite"]
+    tools = dict.fromkeys(auditor.allowed_tools)
+    profiled = [
+        AIMessage(content="", tool_calls=[{"name": "profile_active_dataset", "args": {}, "id": "1"}]),
+        ToolMessage("<donnees_outil>{}</donnees_outil>", tool_call_id="1"),
+    ]
+    assert missing_required_tool("Évaluer la fiabilité", auditor, tools, []) == "detect_dataset_anomalies"
+    assert missing_required_tool("Évaluer la fiabilité", auditor, tools, profiled) is None
+    # L'analyste n'a pas d'outil imposé, sauf SQL pour un classement.
+    analyst = SPECIALISTS["analyste_kpi"]
+    analyst_tools = dict.fromkeys(analyst.allowed_tools)
+    assert missing_required_tool("CA total", analyst, analyst_tools, []) is None
+    assert missing_required_tool("Top 3 des régions", analyst, analyst_tools, []) == "run_readonly_sql"
+
+
+def test_eval_quality_gate_thresholds():
+    from evals.run_evals import check_thresholds, parse_thresholds
+
+    thresholds = parse_thresholds("routing_recall=1, correct=0.66")
+    assert check_thresholds({"routing_recall": 1.0, "correct": 0.667}, thresholds) == []
+    assert check_thresholds({"routing_recall": 0.833, "correct": 0.667}, thresholds) == [
+        "routing_recall = 83% < seuil 100%"
+    ]
+    with pytest.raises(SystemExit):
+        parse_thresholds("vitesse=1")
+
+
+def test_failed_sql_does_not_count_as_done():
+    from agents.agentic.react import missing_required_tool
+    from agents.agentic.specialists import SPECIALISTS
+
+    analyst = SPECIALISTS["analyste_kpi"]
+    tools = dict.fromkeys(analyst.allowed_tools)
+    call = AIMessage(content="", tool_calls=[{"name": "run_readonly_sql", "args": {"query": "x"}, "id": "q"}])
+    failed = ToolMessage(
+        '<donnees_outil>{"error": "no such column"}</donnees_outil>', tool_call_id="q", status="error"
+    )
+    succeeded = ToolMessage("<donnees_outil>{}</donnees_outil>", tool_call_id="q")
+    assert missing_required_tool("Top 3 des produits", analyst, tools, [call, failed]) == "run_readonly_sql"
+    assert missing_required_tool("Top 3 des produits", analyst, tools, [call, succeeded]) is None
