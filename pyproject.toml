@@ -1,0 +1,33 @@
+[project]
+name = "multi-agent-bi-platform"
+version = "2.0.0"
+description = "Plateforme BI multi-agents : LangGraph, serveur MCP, Flask, SSE."
+requires-python = ">=3.11"
+readme = "README.md"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: tests démarrant de vrais sous-processus (serveur MCP)",
+]
+filterwarnings = [
+    "ignore:Could not infer format:UserWarning",
+    "ignore:FLASK_SECRET_KEY:RuntimeWarning",
+    "ignore:Using fallback GPT-2 tokenizer:UserWarning",
+]
+
+[tool.coverage.run]
+source = ["agents", "mcp_server", "services", "web", "utils"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003", "RUF100", "E501", "SIM117"]
+
+[tool.ruff.lint.per-file-ignores]
+"mcp_server/server.py" = ["E402"]
+"tests/conftest.py" = ["E402"]

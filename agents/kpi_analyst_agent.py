@@ -9,7 +9,6 @@ l'application Flask et par l'outil MCP get_kpis — plutôt qu'un format figé
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from utils.llm_provider import invoke_llm
@@ -23,8 +22,7 @@ def _summarize_kpis(kpis: dict[str, Any]) -> str:
     date_kpis = kpis.get("date_kpis", [])[:2]
 
     lines = [
-        f"- Lignes : {overview.get('row_count', '—')}, "
-        f"colonnes : {overview.get('column_count', '—')}",
+        f"- Lignes : {overview.get('row_count', '—')}, colonnes : {overview.get('column_count', '—')}",
         f"- Valeurs manquantes : {overview.get('missing_percentage', '—')} %",
         f"- Doublons : {overview.get('duplicate_percentage', '—')} %",
     ]
@@ -32,10 +30,7 @@ def _summarize_kpis(kpis: dict[str, Any]) -> str:
     if business_metrics:
         lines.append("- Métriques métier détectées :")
         for key, metric in business_metrics.items():
-            lines.append(
-                f"  - {metric.get('label', key)} "
-                f"({metric.get('column')}) : {metric.get('value')}"
-            )
+            lines.append(f"  - {metric.get('label', key)} ({metric.get('column')}) : {metric.get('value')}")
 
     if numeric_kpis:
         lines.append("- Colonnes numériques principales :")
@@ -49,8 +44,7 @@ def _summarize_kpis(kpis: dict[str, Any]) -> str:
         lines.append("- Colonnes catégorielles principales :")
         for kpi in categorical_kpis:
             lines.append(
-                f"  - {kpi['column']} : valeur dominante « {kpi['top_value']} » "
-                f"({kpi['top_percentage']} %)"
+                f"  - {kpi['column']} : valeur dominante « {kpi['top_value']} » ({kpi['top_percentage']} %)"
             )
 
     if date_kpis:

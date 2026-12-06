@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path
 import re
 import sqlite3
-from typing import Iterable
-
+from collections.abc import Iterable
+from pathlib import Path
 
 FORBIDDEN_SQL_KEYWORDS = {
     "alter",
@@ -152,9 +151,7 @@ def validate_sql_syntax_and_policy(query: str) -> str:
     forbidden = sorted(tokens & FORBIDDEN_SQL_KEYWORDS)
 
     if forbidden:
-        raise ValueError(
-            "Instruction SQL interdite : " + ", ".join(forbidden)
-        )
+        raise ValueError("Instruction SQL interdite : " + ", ".join(forbidden))
 
     return cleaned
 
@@ -186,9 +183,7 @@ def get_table_columns(database_path: str | Path, table_name: str) -> set[str]:
     uri = f"file:{path.resolve()}?mode=ro"
 
     with sqlite3.connect(uri, uri=True) as connection:
-        rows = connection.execute(
-            f'PRAGMA table_info("{table_name}")'
-        ).fetchall()
+        rows = connection.execute(f'PRAGMA table_info("{table_name}")').fetchall()
 
     return {str(row[1]) for row in rows}
 
@@ -253,10 +248,7 @@ def validate_against_database(
 
     unknown_allowed_tables = allowed - available_tables
     if unknown_allowed_tables:
-        raise ValueError(
-            "Table autorisée introuvable : "
-            + ", ".join(sorted(unknown_allowed_tables))
-        )
+        raise ValueError("Table autorisée introuvable : " + ", ".join(sorted(unknown_allowed_tables)))
 
     if len(allowed) == 1:
         check_referenced_columns_exist(
@@ -339,8 +331,4 @@ def apply_result_limit(query: str, max_rows: int) -> str:
         raise ValueError("max_rows doit être supérieur à zéro.")
 
     cleaned = validate_sql_syntax_and_policy(query)
-    return (
-        "SELECT * FROM (\n"
-        f"{cleaned}\n"
-        f") AS __validated_query LIMIT {int(max_rows) + 1}"
-    )
+    return f"SELECT * FROM (\n{cleaned}\n) AS __validated_query LIMIT {int(max_rows) + 1}"

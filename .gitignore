@@ -20,6 +20,7 @@ dataset_databases/*
 !dataset_databases/.gitkeep
 reports/*
 !reports/.gitkeep
+instance/
 
 # Outils / IDE
 .idea/
@@ -34,3 +35,4 @@ Thumbs.db
 .pytest_cache/
 .coverage
 htmlcov/
+.ruff_cache/

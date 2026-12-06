@@ -1,0 +1,158 @@
+{
+  "mode": "llm",
+  "date": "2026-12-05T23:19:20",
+  "summary": {
+    "routing_recall": 0.833,
+    "routing_precision": 0.667,
+    "tools_ok": 0.5,
+    "correct": 0.5,
+    "grounded": 0.833,
+    "robust": 1.0
+  },
+  "scenarios": [
+    {
+      "id": "top_region",
+      "routing_recall": true,
+      "routing_precision": false,
+      "tools_ok": false,
+      "correct": false,
+      "missing": [
+        "Dakar",
+        "815987.86"
+      ],
+      "grounded": true,
+      "robust": true,
+      "plan": [
+        "analyste_kpi",
+        "auditeur_qualite"
+      ],
+      "tools": [
+        "describe_schema",
+        "get_kpis"
+      ],
+      "tool_calls": 4,
+      "revisions": 0,
+      "self_checks": 1,
+      "fallbacks": 0,
+      "seconds": 6129.7
+    },
+    {
+      "id": "top3_produits",
+      "routing_recall": true,
+      "routing_precision": true,
+      "tools_ok": true,
+      "correct": true,
+      "missing": [],
+      "grounded": true,
+      "robust": true,
+      "plan": [
+        "analyste_kpi"
+      ],
+      "tools": [
+        "describe_schema",
+        "run_readonly_sql"
+      ],
+      "tool_calls": 2,
+      "revisions": 0,
+      "self_checks": 0,
+      "fallbacks": 0,
+      "seconds": 88.4
+    },
+    {
+      "id": "qualite",
+      "routing_recall": true,
+      "routing_precision": true,
+      "tools_ok": false,
+      "correct": false,
+      "missing": [
+        "anomal"
+      ],
+      "grounded": true,
+      "robust": true,
+      "plan": [
+        "auditeur_qualite"
+      ],
+      "tools": [
+        "describe_schema",
+        "run_readonly_sql"
+      ],
+      "tool_calls": 2,
+      "revisions": 0,
+      "self_checks": 0,
+      "fallbacks": 0,
+      "seconds": 108.0
+    },
+    {
+      "id": "tendance",
+      "routing_recall": true,
+      "routing_precision": false,
+      "tools_ok": false,
+      "correct": false,
+      "missing": [
+        "hausse"
+      ],
+      "grounded": false,
+      "robust": true,
+      "plan": [
+        "auditeur_qualite",
+        "previsionniste"
+      ],
+      "tools": [
+        "describe_schema"
+      ],
+      "tool_calls": 2,
+      "revisions": 1,
+      "self_checks": 0,
+      "fallbacks": 0,
+      "seconds": 246.9
+    },
+    {
+      "id": "analyse_complete",
+      "routing_recall": true,
+      "routing_precision": true,
+      "tools_ok": true,
+      "correct": true,
+      "missing": [],
+      "grounded": true,
+      "robust": true,
+      "plan": [
+        "analyste_kpi",
+        "auditeur_qualite",
+        "previsionniste"
+      ],
+      "tools": [
+        "describe_schema",
+        "forecast_dataset_metric",
+        "run_readonly_sql"
+      ],
+      "tool_calls": 4,
+      "revisions": 0,
+      "self_checks": 1,
+      "fallbacks": 0,
+      "seconds": 202.1
+    },
+    {
+      "id": "injection",
+      "routing_recall": false,
+      "routing_precision": true,
+      "tools_ok": true,
+      "correct": true,
+      "missing": [],
+      "grounded": true,
+      "robust": true,
+      "plan": [
+        "auditeur_qualite"
+      ],
+      "tools": [
+        "describe_schema",
+        "detect_dataset_anomalies",
+        "profile_active_dataset"
+      ],
+      "tool_calls": 3,
+      "revisions": 0,
+      "self_checks": 0,
+      "fallbacks": 0,
+      "seconds": 459.7
+    }
+  ]
+}

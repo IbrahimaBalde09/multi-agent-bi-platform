@@ -5,7 +5,7 @@ parlent via le protocole MCP officiel (mcp_server.client.MCPBIClient), sans
 aucun mock : ils garantissent que l'architecture MCP annoncée fonctionne
 effectivement de bout en bout, pas seulement que le code compile.
 
-Nécessitent le SDK mcp (voir requirements.txt, version épinglée à 1.9.4).
+Nécessitent le SDK mcp >= 1.30 (voir requirements.txt).
 """
 
 from __future__ import annotations
@@ -66,7 +66,9 @@ def test_run_sql_via_mcp_executes_readonly_query(sample_sqlite_db):
 
 @pytest.mark.integration
 def test_run_sql_via_mcp_rejects_write_query(sample_sqlite_db):
-    with pytest.raises(Exception):
+    from mcp_server.client import MCPToolError
+
+    with pytest.raises(MCPToolError):
         MCPBIClient.run_sql(str(sample_sqlite_db), "DELETE FROM dataset")
 
 
@@ -80,3 +82,43 @@ def test_validate_sql_via_mcp_reports_invalid_column(sample_sqlite_db):
     )
     assert result["valid"] is False
     assert result["error"] is not None
+
+
+# --------------------------------------------------------- session persistante
+@pytest.mark.integration
+def test_persistent_session_serves_parallel_calls_on_one_process(sample_sqlite_db):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from mcp_server.client import MCPSession
+
+    db = str(sample_sqlite_db)
+    with MCPSession() as session:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [
+                pool.submit(session.get_kpis, db),
+                pool.submit(session.detect_anomalies, db),
+                pool.submit(session.forecast_metric, db),
+                pool.submit(session.profile_dataset, db),
+            ]
+            kpis, anomalies, forecast, profile = (f.result() for f in futures)
+        assert session.call_count == 4
+
+    assert kpis["overview"]["row_count"] == 60
+    assert anomalies["applicable"] is True
+    assert "applicable" in forecast
+    assert profile["row_count"] == 60
+
+
+@pytest.mark.integration
+def test_session_reports_tool_errors(sample_sqlite_db):
+    from mcp_server.client import MCPSession, MCPToolError
+
+    with MCPSession() as session, pytest.raises(MCPToolError):
+        session.run_sql(str(sample_sqlite_db), 'DELETE FROM "dataset"')
+
+
+def test_closed_session_refuses_calls():
+    from mcp_server.client import MCPSession, MCPToolError
+
+    with pytest.raises(MCPToolError, match="pas ouverte"):
+        MCPSession().call_tool("get_kpis")

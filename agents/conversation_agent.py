@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-
 MAX_HISTORY_ITEMS = 6
 
 
@@ -65,10 +64,6 @@ def history_to_prompt(history: Any) -> str:
     blocks: list[str] = []
 
     for index, item in enumerate(current, start=1):
-        blocks.append(
-            f"Échange {index}\n"
-            f"Question : {item['question']}\n"
-            f"SQL validé : {item['sql']}"
-        )
+        blocks.append(f"Échange {index}\nQuestion : {item['question']}\nSQL validé : {item['sql']}")
 
     return "\n\n".join(blocks)

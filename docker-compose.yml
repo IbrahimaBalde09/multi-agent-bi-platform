@@ -1,16 +1,7 @@
-# Déploiement de la plateforme BI Multi-Agents.
-#
-# Le flux principal de l'application (app_flask.py) ne dépend que de
-# SQLite (créé automatiquement par dataset importé) : un seul conteneur
-# suffit. L'ancienne configuration avec PostgreSQL (utilisée par les
-# scripts hérités de legacy/) reste disponible dans
-# legacy/docker-compose.postgres.yml si besoin.
-#
-# Ollama (modèle qwen2.5:3b) doit tourner sur la machine hôte, en dehors
-# de Docker Compose : voir README.md, section "Prérequis".
-
+# Un seul conteneur : chaque dataset importé a sa propre base SQLite.
+# Ollama tourne sur la machine hôte (voir README, « Prérequis »).
 services:
-  flask_app:
+  app:
     build: .
     container_name: multi_agent_bi_app
     ports:
@@ -18,8 +9,7 @@ services:
     env_file:
       - .env
     environment:
-      # Permet au conteneur d'atteindre Ollama lancé sur la machine hôte.
-      OLLAMA_HOST: host.docker.internal:11434
+      OLLAMA_HOST: http://host.docker.internal:11434
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -27,9 +17,11 @@ services:
       - cleaned_data:/app/cleaned_data
       - datasets_data:/app/dataset_databases
       - reports_data:/app/reports
+      - workspaces_data:/app/instance
 
 volumes:
   uploads_data:
   cleaned_data:
   datasets_data:
   reports_data:
+  workspaces_data:

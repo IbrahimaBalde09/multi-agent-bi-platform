@@ -1,0 +1,7 @@
+# Uniquement pour relancer les prototypes historiques de legacy/
+# (PostgreSQL, Streamlit, DuckDB). Non requis par l'application.
+sqlalchemy
+psycopg2-binary
+duckdb
+plotly
+streamlit

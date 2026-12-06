@@ -1,61 +1,543 @@
+{% macro result_table(result, empty="Aucune ligne.") -%}
+  {% if result.rows %}
+  <div class="table-scroll">
+    <table class="grid-table">
+      <thead><tr>{% for column in result.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in result.rows %}<tr>{% for value in row %}<td>{% if value is none %}<span class="null">null</span>{% else %}{{ value }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="table-foot">{{ result.row_count|num }} ligne{{ "s" if result.row_count != 1 }}{% if result.truncated %}, résultat tronqué{% endif %}</p>
+  {% else %}<p class="muted">{{ empty }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro alert(title, message, kind="danger") -%}
+  <div class="alert alert-{{ kind }}" role="alert"><strong>{{ title }}</strong><span>{{ message }}</span></div>
+{%- endmacro %}
+
+{% macro llm_note() -%}
+  {% if not llm_status.ready %}{{ alert("Modèle de langage indisponible", llm_status.detail, "warning") }}{% endif %}
+{%- endmacro %}
+
+{% macro rows_list(rows, total) -%}
+  {%- for r in rows[:8] %}{{ r }}{{ ", " if not loop.last }}{% endfor -%}
+  {%- if total > 8 %} <span class="muted">et {{ (total - 8)|num }} autre{{ "s" if total - 8 > 1 }}</span>{% endif -%}
+{%- endmacro %}
+
+{% macro cell_grid(grid, empty) -%}
+  {% if grid.rows %}
+  <div class="table-scroll grid-scroll">
+    <table class="grid-table cell-grid">
+      <thead><tr><th scope="col" class="row-head">Ligne</th>{% for column in grid.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in grid.rows %}<tr><th scope="row" class="row-head">{{ row.row }}</th>
+          {%- for value, kind in row.cells -%}
+            {%- if kind == "missing" -%}<td class="cell-missing" title="{{ grid.columns[loop.index0] }} : valeur manquante"><span>vide</span></td>
+            {%- elif kind == "outlier" -%}<td class="cell-outlier" title="{{ grid.columns[loop.index0] }} : valeur aberrante">{{ value }}</td>
+            {%- else -%}<td>{{ value }}</td>{%- endif -%}
+          {%- endfor %}</tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">{{ empty }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro quality_view(a, key) -%}
+  {% set q = a.cells %}
+  <dl class="quality-figures">
+    <div class="qf qf-missing"><dt>Valeurs manquantes</dt><dd>{{ q.missing_total|num }}</dd><span>{{ "dans " ~ q.missing_columns ~ " colonne" ~ ("s" if q.missing_columns > 1 else "") if q.missing_total else "aucune cellule vide" }}</span></div>
+    <div class="qf qf-outlier"><dt>Valeurs aberrantes</dt><dd>{{ q.outlier_total|num }}</dd><span>{{ "dans " ~ q.outlier_columns ~ " colonne" ~ ("s" if q.outlier_columns > 1 else "") if q.outlier_total else "aucune valeur hors plage" }}</span></div>
+    <div class="qf"><dt>Lignes concernées</dt><dd>{{ q.rows_with_issues|num }}</dd><span>sur {{ q.row_count|num }} lignes</span></div>
+  </dl>
+
+  {% if q.columns %}
+  <h3 class="subhead">Où sont-elles ?</h3>
+  <div class="table-scroll">
+    <table class="grid-table issues-table">
+      <thead><tr><th scope="col">Colonne</th><th scope="col">Manquantes</th><th scope="col">Lignes vides</th><th scope="col">Aberrantes</th><th scope="col">Plage normale</th><th scope="col">Valeurs hors plage</th></tr></thead>
+      <tbody>
+      {% for c in q.columns %}
+        <tr>
+          <th scope="row">{{ c.column }}</th>
+          <td>{% if c.missing %}<span class="badge badge-missing">{{ c.missing|num }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="wrap">{% if c.missing %}{{ rows_list(c.missing_rows, c.missing) }}{% endif %}</td>
+          <td>{% if c.outliers %}<span class="badge badge-outlier">{{ c.outliers|num }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="nowrap">
+            {%- if c.lower is not none and c.upper is not none %}{{ c.lower|val }} à {{ c.upper|val }}
+            {%- elif c.upper is not none %}jusqu'à {{ c.upper|val }}
+            {%- elif c.lower is not none %}à partir de {{ c.lower|val }}
+            {%- else %}<span class="muted">—</span>{% endif -%}
+          </td>
+          <td class="wrap">{% for cell in c.outlier_cells[:5] %}<span class="cell-ref">l. {{ cell.row }} : {{ cell.value|val }}</span>{% endfor %}{% if c.outliers > 5 %} <span class="muted">et {{ (c.outliers - 5)|num }} autres</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="all-clear">Aucune valeur manquante ni aberrante dans ce fichier.</p>
+  {% endif %}
+
+  <div class="grid-views" data-tabs>
+    <div class="row-between grid-toolbar">
+      <div class="segmented tablist" role="tablist" aria-label="Lignes affichées">
+        {% if q.rows_with_issues %}<button type="button" role="tab" data-tab="{{ key }}-issues">Lignes à problème ({{ [q.rows_with_issues, 50]|min }}{{ "+" if q.rows_with_issues > 50 }})</button>{% endif %}
+        <button type="button" role="tab" data-tab="{{ key }}-head">20 premières lignes</button>
+      </div>
+      <p class="legend"><span class="swatch swatch-missing"></span>vide <span class="swatch swatch-outlier"></span>aberrante</p>
+    </div>
+    {% if q.rows_with_issues %}<div data-tab-panel="{{ key }}-issues" role="tabpanel">{{ cell_grid(q.issue_grid, "") }}</div>{% endif %}
+    <div data-tab-panel="{{ key }}-head" role="tabpanel">{{ cell_grid(q.preview, "Fichier vide.") }}</div>
+  </div>
+
+  <details class="preview">
+    <summary>Profil de toutes les colonnes</summary>
+    <div class="table-scroll">
+      <table class="grid-table profile-table">
+        <thead><tr><th scope="col">Colonne</th><th scope="col">Type</th><th scope="col">Complétude</th><th scope="col">Vides</th><th scope="col">Distinctes</th><th scope="col">Aberrantes</th></tr></thead>
+        <tbody>
+        {% for c in a.profile.columns %}
+          {% set filled = 100 - (c.missing_percentage or 0) %}
+          {% set family = {"numérique": "num", "entier": "num", "décimal": "num", "date": "date", "catégoriel": "cat", "booléen": "cat"}.get(c.semantic_type, "text") %}
+          <tr>
+            <th scope="row">{{ c.name }}</th>
+            <td><span class="type type-{{ family }}">{{ c.semantic_type }}</span></td>
+            <td><span class="bar" style="--value: {{ filled }}%"></span><span class="bar-label">{{ filled|num(1) }} %</span></td>
+            <td>{{ c.missing_count|num if c.missing_count else "—" }}</td>
+            <td>{{ c.unique_count|num }}</td>
+            <td>{{ c.outlier_count|num if c.outlier_count else "—" }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+{%- endmacro %}
+
+{% macro icon(name) -%}<svg class="icon" aria-hidden="true"><use href="#i-{{ name }}"/></svg>{%- endmacro %}
+
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-theme="auto">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BI Platform — Multi-Agent</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}"></head><body>
-<aside class="sidebar" id="sidebar"><div class="brand"><div class="logo">🤖</div><div><h1>BI Platform</h1><small>Multi-Agent System</small></div></div><nav class="nav"><a class="active" href="#dashboard"><i class="bi bi-house-door"></i>Tableau de bord</a><a href="#import"><i class="bi bi-cloud-arrow-up"></i>Importer un dataset</a><a href="#preview"><i class="bi bi-database"></i>Profil du dataset</a><a href="#kpis"><i class="bi bi-bar-chart"></i>KPI & Analyses</a><a href="#charts"><i class="bi bi-pie-chart"></i>Graphiques</a><a href="#cleaning"><i class="bi bi-brush"></i>Nettoyage</a><a href="#nl-sql"><i class="bi bi-code-slash"></i>SQL Agent (IA)</a><a href="#multi-agent"><i class="bi bi-diagram-3"></i>Pipeline Multi-Agents</a><a href="#report"><i class="bi bi-file-earmark-text"></i>Rapport IA</a><a href="#quality"><i class="bi bi-shield-check"></i>Qualité</a></nav>{% if uploaded_dataset %}<div class="dataset-mini"><strong><i class="bi bi-database-fill" style="color:#00d993"></i> Dataset actif</strong><p>{{ uploaded_filename }}</p><div class="mini-stats">{{ uploaded_dataset.row_count }} lignes · {{ uploaded_dataset.column_count }} colonnes</div></div>{% endif %}</aside>
-<main class="main"><header class="topbar"><button class="btn btn-secondary mobile-toggle" onclick="document.getElementById('sidebar').classList.toggle('open')"><i class="bi bi-list"></i></button><div class="search"><i class="bi bi-search"></i> Rechercher dans la plateforme…</div><div class="user"><i class="bi bi-moon-stars"></i><div class="avatar">AD</div><div><b style="font-size:13px">Analyste Data</b><small style="display:block;color:var(--muted)">Administrateur</small></div></div></header><div class="content" id="dashboard"><div class="hero"><div><h2>Bonjour, Analyste Data 👋</h2><p>Explorez, nettoyez et comprenez vos données avec vos agents IA.</p></div></div>
-{% if page_error %}<div class="flash flash-danger">{{ page_error }}</div>{% endif %}{% with messages=get_flashed_messages(with_categories=true) %}{% for category,message in messages %}<div class="flash flash-{{ category }}">{{ message }}</div>{% endfor %}{% endwith %}
-{% if uploaded_dataset and upload_summary %}<section class="metrics" id="kpis"><article class="metric"><div class="metric-icon"><i class="bi bi-database-fill"></i></div><div><small>Lignes</small><b>{{ upload_summary.row_count }}</b><small>Enregistrements</small></div></article><article class="metric"><div class="metric-icon"><i class="bi bi-table"></i></div><div><small>Colonnes</small><b>{{ upload_summary.column_count }}</b><small>Variables</small></div></article><article class="metric"><div class="metric-icon"><i class="bi bi-percent"></i></div><div><small>Valeurs manquantes</small><b>{{ upload_summary.missing_percentage }} %</b><small>{{ upload_summary.missing_count }} cellules</small></div></article><article class="metric"><div class="metric-icon"><i class="bi bi-copy"></i></div><div><small>Doublons</small><b>{{ upload_summary.duplicate_count }}</b><small>{{ upload_summary.duplicate_percentage }} %</small></div></article><article class="metric"><div class="metric-icon"><i class="bi bi-stars"></i></div><div><small>Qualité</small><b>{{ data_profile.quality_score|default("—") }}{% if data_profile and data_profile.quality_score is defined %}%{% endif %}</b><small>Score estimé</small></div></article></section>{% endif %}
-<section class="grid grid-2" id="import"><article class="card"><div class="card-head"><div class="card-title"><i class="bi bi-cloud-arrow-up"></i><div><h3>Importer un fichier CSV ou Excel</h3><small style="color:var(--muted)">CSV, XLSX et XLS · 50 Mo maximum</small></div></div></div><form method="post" enctype="multipart/form-data"><input type="hidden" name="action" value="upload_dataset"><div class="dropzone"><div class="cloud"><i class="bi bi-cloud-arrow-up-fill"></i></div><b>Glissez-déposez votre fichier ici</b><p>ou cliquez pour parcourir</p><input class="file-input" type="file" name="dataset_file" accept=".csv,.xlsx,.xls" required></div><div class="btn-row"><button class="btn btn-primary"><i class="bi bi-lightning-charge-fill"></i>Charger et analyser</button>{% if uploaded_dataset %}<a class="btn btn-secondary" href="{{ url_for('download_active_dataset') }}"><i class="bi bi-download"></i>Télécharger</a>{% endif %}</div></form></article><article class="card"><div class="card-head"><div class="card-title"><i class="bi bi-stars"></i><h3>Conseils de l’IA</h3></div></div><div class="tips"><div class="tip"><i class="bi bi-bar-chart-fill"></i><div><b>Analysez vos KPI</b><p>Identifiez immédiatement les tendances clés.</p></div></div><div class="tip"><i class="bi bi-brush-fill"></i><div><b>Nettoyage recommandé</b><p>Corrigez les doublons et valeurs manquantes.</p></div></div><div class="tip"><i class="bi bi-pie-chart-fill"></i><div><b>Explorez vos données</b><p>Générez automatiquement des visualisations.</p></div></div><div class="tip"><i class="bi bi-shield-lock-fill"></i><div><b>Confidentialité</b><p>Les fichiers restent dans votre environnement.</p></div></div></div></article></section>
-{% if uploaded_dataset and upload_summary %}
-<section class="grid grid-equal">{% if upload_preview %}<article class="card section-anchor" id="preview"><div class="card-head"><div class="card-title"><i class="bi bi-table"></i><h3>Aperçu du dataset</h3></div><span class="chip">20 premières lignes</span></div><div class="table-wrap"><table><thead><tr>{% for c in upload_preview.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead><tbody>{% for row in upload_preview.rows %}<tr>{% for v in row %}<td>{% if v is none %}<span class="missing">NULL</span>{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></article>{% endif %}<article class="card section-anchor" id="nl-sql"><div class="card-head"><div class="card-title"><i class="bi bi-robot"></i><div><h3>SQL Agent (IA)</h3><small style="color:var(--muted)">Posez une question en français</small></div></div></div><form method="post"><input type="hidden" name="action" value="run_nl_sql"><textarea name="nl_question" placeholder="Ex. Quel est le chiffre d’affaires par région en 2025 ?">{{ nl_question }}</textarea><div class="btn-row"><button class="btn btn-primary"><i class="bi bi-send-fill"></i>Générer et exécuter</button></div></form>{% if nl_sql_error %}<div class="flash flash-danger" style="margin-top:12px">{{ nl_sql_error }}</div>{% endif %}{% if generated_sql %}<p><b>Requête SQL générée</b></p><div class="sql-code">{{ generated_sql }}</div>{% endif %}{% if nl_sql_columns is not none %}<div class="table-wrap" style="margin-top:12px"><table><thead><tr>{% for c in nl_sql_columns %}<th>{{ c }}</th>{% endfor %}</tr></thead><tbody>{% for row in nl_sql_result %}<tr>{% for v in row %}<td>{{ v if v is not none else "NULL" }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>{% endif %}</article></section>
-{% if chart_specs %}<section class="card section-anchor" id="charts"><div class="card-head"><div class="card-title"><i class="bi bi-graph-up-arrow"></i><div><h3>Graphiques automatiques</h3><small style="color:var(--muted)">Visualisations générées à partir du dataset actif</small></div></div></div><div class="chart-grid">{% for chart in chart_specs %}<article class="card chart-card"><h3>{{ chart.title|default("Visualisation") }}</h3><canvas id="chart-{{ loop.index0 }}"></canvas></article>{% endfor %}</div></section>{% endif %}
-<section class="grid grid-equal"><article class="card section-anchor" id="cleaning"><div class="card-head"><div class="card-title"><i class="bi bi-brush"></i><h3>Nettoyage intelligent</h3></div></div><form method="post"><input type="hidden" name="action" value="clean_dataset"><div class="checkboxes">{% for name,label in [("normalize_columns","Normaliser les colonnes"),("remove_duplicates","Supprimer les doublons"),("remove_empty_columns","Supprimer les colonnes vides"),("fill_numeric_missing","Compléter les valeurs numériques"),("fill_text_missing","Compléter les textes manquants"),("clean_text_values","Nettoyer les textes"),("convert_dates","Convertir les dates"),("mark_outliers","Marquer les outliers")] %}<label class="check"><input type="checkbox" name="{{ name }}" checked>{{ label }}</label>{% endfor %}</div><div class="btn-row"><button class="btn btn-success"><i class="bi bi-stars"></i>Nettoyer le dataset</button>{% if uploaded_dataset.cleaned_path %}<a class="btn btn-secondary" href="{{ url_for('download_cleaned_dataset') }}">Télécharger le CSV nettoyé</a>{% endif %}</div></form>{% if cleaning_report %}<div class="grid grid-equal" style="margin-top:15px"><div class="card"><b>Avant</b><p>{{ cleaning_report.original_row_count }} lignes · {{ cleaning_report.original_missing_count }} manquants</p></div><div class="card"><b>Après</b><p>{{ cleaning_report.final_row_count }} lignes · {{ cleaning_report.final_missing_count }} manquants</p></div></div>{% endif %}</article><article class="card section-anchor" id="report"><div class="card-head"><div class="card-title"><i class="bi bi-file-earmark-text"></i><h3>Rapport IA</h3></div></div><p>Générez une synthèse exécutive fondée sur le profil et les KPI.</p><div class="btn-row"><form method="post"><input type="hidden" name="action" value="generate_ai_report"><button class="btn btn-primary"><i class="bi bi-stars"></i>Générer le rapport</button></form><form method="post" action="{{ url_for('download_ai_report') }}"><button class="btn btn-secondary"><i class="bi bi-filetype-pdf"></i>Télécharger le PDF</button></form></div>{% if report_error %}<div class="flash flash-danger">{{ report_error }}</div>{% endif %}{% if ai_report %}<div class="report">{{ ai_report }}</div>{% endif %}</article></section>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="color-scheme" content="light dark">
+  <title>{% if dataset %}{{ dataset.original_filename }} · {% endif %}Atelier BI multi-agents</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <script src="{{ url_for('static', filename='vendor/chart-4.4.3.umd.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='app.js') }}" type="module"></script>
+</head>
+<body>
+<svg width="0" height="0" class="sprite" aria-hidden="true">
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-graph" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 11l10-4M7 13l10 4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 10h18M9 10v10"/></symbol>
+  <symbol id="i-brush" viewBox="0 0 24 24"><path d="M14 4l6 6-8 8H6v-6zM4 20h4"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V4H4v12h4"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v4h4"/></symbol>
+</svg>
 
-<section class="card section-anchor" id="multi-agent"><div class="card-head"><div class="card-title"><i class="bi bi-diagram-3"></i><div><h3>Pipeline Multi-Agents<span class="mcp-badge"><i class="bi bi-plug"></i> MCP</span></h3><small style="color:var(--muted)">5 agents orchestrés par LangGraph, chacun s'appuyant sur un outil du serveur MCP de la plateforme</small></div></div></div>
+<a class="skip-link" href="#main">Aller au contenu</a>
 
-<div class="agent-pipeline">
-<div class="agent-step"><div class="agent-index">1</div><b>KPI Agent</b><small>outil MCP get_kpis</small></div>
-<div class="agent-step"><div class="agent-index">2</div><b>KPI Analyst</b><small>LLM local (Ollama)</small></div>
-<div class="agent-step"><div class="agent-index">3</div><b>Anomaly Agent</b><small>outil MCP detect_anomalies</small></div>
-<div class="agent-step"><div class="agent-index">4</div><b>Forecast Agent</b><small>outil MCP forecast_metric</small></div>
-<div class="agent-step"><div class="agent-index">5</div><b>Report Agent</b><small>LLM local (Ollama)</small></div>
+<div class="shell">
+  <nav class="rail" id="rail" aria-label="Sections">
+    <a class="brand" href="{{ url_for('pages.dashboard') }}">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="brand-name">Atelier BI</span>
+    </a>
+    <ul class="rail-links">
+      <li><a href="#overview">{{ icon("table") }}<span>Jeu de données</span></a></li>
+      <li><a href="#agents">{{ icon("graph") }}<span>Agents</span></a></li>
+      {% if dataset %}
+      <li><a href="#agent">{{ icon("chat") }}<span>Agent autonome</span></a></li>
+      <li><a href="#ask">{{ icon("chat") }}<span>Interroger</span></a></li>
+      <li><a href="#sql">{{ icon("code") }}<span>SQL</span></a></li>
+      <li><a href="#charts">{{ icon("chart") }}<span>Graphiques</span></a></li>
+      <li><a href="#quality">{{ icon("table") }}<span>Données et qualité</span></a></li>
+      <li><a href="#clean">{{ icon("brush") }}<span>Nettoyage</span></a></li>
+      <li><a href="#report">{{ icon("doc") }}<span>Rapport</span></a></li>
+      {% endif %}
+    </ul>
+    <div class="rail-foot">
+      <span class="llm-status {{ 'is-up' if llm_status.ready else 'is-down' }}" data-llm-status title="{{ llm_status.detail }}">
+        <span class="dot"></span>{{ llm.provider|capitalize }} · {{ llm.model }}
+      </span>
+    </div>
+  </nav>
+
+  <div class="workspace">
+    <header class="topbar">
+      <button class="icon-btn rail-toggle" type="button" data-rail-toggle aria-label="Afficher la navigation">{{ icon("menu") }}</button>
+      <button class="command-trigger" type="button" data-palette-open>
+        {{ icon("search") }}<span>Aller à une section ou lancer une action</span><kbd>Ctrl K</kbd>
+      </button>
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Changer de thème">
+        <span class="theme-light">{{ icon("moon") }}</span><span class="theme-dark">{{ icon("sun") }}</span>
+      </button>
+    </header>
+
+    <main id="main" class="content">
+      <div class="toasts" role="status" aria-live="polite" data-toasts>
+        {% if page_error %}<div class="toast toast-danger">{{ page_error }}</div>{% endif %}
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% for category, message in messages %}<div class="toast toast-{{ category }}">{{ message }}</div>{% endfor %}
+        {% endwith %}
+      </div>
+
+      {% if dataset and analysis %}
+      {% set s = analysis.summary %}
+      {% set p = analysis.profile %}
+      {% set amount = analysis.kpis.business_metrics.primary_amount if analysis.kpis.business_metrics else none %}
+
+      <section id="overview" class="overview" aria-labelledby="dataset-title">
+        <div class="overview-head">
+          <div>
+            <h1 id="dataset-title" class="dataset-title">{{ dataset.original_filename }}</h1>
+            <p class="dataset-sub">
+              {% if dataset.is_cleaned %}<span class="tag tag-teal">Nettoyé</span>{% else %}<span class="tag">Brut</span>{% endif %}
+              <span>Table SQL <code>"{{ dataset.table_name }}"</code>, analysée en {{ (analysis.timings_ms.values()|sum)|ms }}</span>
+            </p>
+          </div>
+          <div class="overview-actions">
+            <a class="btn btn-quiet" href="{{ url_for('pages.download_active_dataset') }}">{{ icon("download") }}Télécharger</a>
+            <form method="post" data-confirm="Supprimer le dataset actif et toutes ses analyses ?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="delete_dataset">
+              <button class="btn btn-quiet btn-danger-text">{{ icon("trash") }}Supprimer</button>
+            </form>
+          </div>
+        </div>
+
+        <dl class="figures">
+          <div class="figure"><dt>Lignes</dt><dd>{{ s.row_count|num }}</dd></div>
+          <div class="figure"><dt>Colonnes</dt><dd>{{ s.column_count|num }}</dd></div>
+          <div class="figure"><dt>Complétude</dt><dd>{{ (100 - s.missing_percentage)|num(1) }}<small>%</small></dd><span class="figure-note">{{ s.missing_count|num }} cellules vides</span></div>
+          <div class="figure"><dt>Doublons</dt><dd>{{ s.duplicate_count|num }}</dd><span class="figure-note">{{ s.duplicate_percentage|num(1) }} % des lignes</span></div>
+          {% if amount %}<div class="figure"><dt>{{ amount.label }}</dt><dd>{{ amount.value|num }}</dd><span class="figure-note">colonne {{ amount.column }}</span></div>{% endif %}
+          <div class="figure figure-score">
+            <dt>Score qualité</dt>
+            <dd>{{ p.quality_score|num }}<small>/100</small></dd>
+            <span class="meter" role="img" aria-label="Score qualité {{ p.quality_score }} sur 100"><span style="--value: {{ p.quality_score|default(0) }}%"></span></span>
+          </div>
+        </dl>
+      </section>
+      {% endif %}
+
+      {% if not dataset %}
+     <section class="intake" id="overview" aria-label="Importer un jeu de données">
+  <p class="visually-hidden">Aucun dataset actif pour l'instant.</p>
+        <form class="dropzone" method="post" enctype="multipart/form-data" data-dropzone>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="upload_dataset">
+          <input class="dropzone-input" id="dataset_file" type="file" name="dataset_file" accept=".csv,.xlsx,.xls" required>
+          <label class="dropzone-target" for="dataset_file">
+            {{ icon("upload") }}
+            <strong data-dropzone-label>Déposez un fichier CSV ou Excel</strong>
+            <span class="muted" data-dropzone-hint>ou cliquez pour le choisir. 50 Mo au maximum.</span>
+          </label>
+          <button class="btn btn-primary" type="submit" data-busy-label="Import en cours…">Importer et analyser</button>
+        </form>
+      </section>
+      {% endif %}
+
+      {# ------------------------------------------------------------------ #}
+      {# Pipeline multi-agents : élément signature                          #}
+      {# ------------------------------------------------------------------ #}
+      {% set pr = pipeline_result %}
+      <section id="agents" class="panel agents" aria-labelledby="agents-title" data-pipeline
+               data-stream-url="{{ url_for('api.pipeline_stream') }}" data-enabled="{{ 'true' if dataset else 'false' }}">
+        <header class="panel-head">
+          <div>
+            <h2 id="agents-title">Pipeline multi-agents</h2>
+            <p class="muted">Cinq agents interrogent en parallèle le serveur MCP, sur une session partagée. Les agents de langage interprètent puis rédigent.</p>
+          </div>
+          {% if dataset %}
+          <form method="post" data-pipeline-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="generate_multi_agent_report">
+            <button class="btn btn-primary" data-pipeline-run data-busy-label="Agents en cours">{{ icon("play") }}<span>Lancer les agents</span></button>
+          </form>
+          {% endif %}
+        </header>
+
+        <div class="schematic-wrap">
+          <svg class="schematic" viewBox="0 0 1000 300" role="img" aria-labelledby="schematic-desc" data-schematic>
+            <desc id="schematic-desc">Graphe d'exécution : les agents KPI, Anomalies et Prévision démarrent ensemble ; l'Analyste KPI suit l'agent KPI ; le Rapport attend les trois branches.</desc>
+            <g class="wires">
+              <path data-edge="start-kpi_agent" d="M32 150 C 66 150, 66 60, 100 60"/>
+              <path data-edge="start-anomaly_agent" d="M32 150 L 100 150"/>
+              <path data-edge="start-forecast_agent" d="M32 150 C 66 150, 66 240, 100 240"/>
+              <path data-edge="kpi_agent-kpi_analyst_agent" d="M330 60 L 410 60"/>
+              <path data-edge="kpi_analyst_agent-report_agent" d="M640 60 C 690 60, 690 150, 730 150"/>
+              <path data-edge="anomaly_agent-report_agent" d="M330 150 L 730 150"/>
+              <path data-edge="forecast_agent-report_agent" d="M330 240 C 690 240, 690 150, 730 150"/>
+              <path data-edge="report_agent-end" d="M960 150 L 976 150"/>
+            </g>
+            <circle class="terminal" cx="24" cy="150" r="8"/>
+            <circle class="terminal" cx="984" cy="150" r="8"/>
+            {% set positions = {"kpi_agent": (100, 32), "anomaly_agent": (100, 122), "forecast_agent": (100, 212), "kpi_analyst_agent": (410, 32), "report_agent": (730, 122)} %}
+            {% for agent in agents %}
+              {% set x, y = positions[agent.id] %}
+              {% set ms = pr.timings[agent.id] if pr and pr.timings and agent.id in pr.timings else none %}
+              <g class="node node-{{ agent.kind }}{% if ms is not none %} is-done{% endif %}" data-agent="{{ agent.id }}" transform="translate({{ x }} {{ y }})">
+                <rect width="230" height="56" rx="10"/>
+                <circle class="node-dot" cx="20" cy="19" r="4"/>
+                <text class="node-label" x="32" y="24">{{ agent.label }}</text>
+                <text class="node-tool" x="32" y="42">{{ "MCP · " if agent.kind == "mcp" }}{{ agent.tool }}</text>
+                <text class="node-time" x="216" y="24" text-anchor="end" data-time>{{ ms|ms if ms is not none else "" }}</text>
+              </g>
+            {% endfor %}
+          </svg>
+        </div>
+
+        <div class="run-strip">
+          <div class="run-stats" data-run-stats>
+            {% if pr and pr.timings %}
+              <span>Dernière exécution : agents terminés, {{ pr.errors|length }} avertissement{{ "s" if pr.errors|length != 1 }}</span>
+            {% elif dataset %}
+              <span>Prêt. Le graphe s'animera pendant l'exécution.</span>
+            {% else %}
+              <span>Importez un jeu de données pour activer les agents.</span>
+            {% endif %}
+          </div>
+          <ol class="run-log" data-run-log aria-live="polite"></ol>
+        </div>
+
+        {% if multi_agent_error %}{{ alert("Le pipeline n'a pas pu démarrer", multi_agent_error) }}{% endif %}
+
+        <div class="run-output" data-run-output {% if not pr %}hidden{% endif %}>
+          <article class="prose" data-markdown>{{ pr.final_report if pr else "" }}</article>
+        </div>
+      </section>
+
+      {% if dataset %}
+      {# ------------------------------------------------------------------ #}
+      {# Agent autonome : superviseur, spécialistes ReAct, critique         #}
+      {# ------------------------------------------------------------------ #}
+      <section id="agent" class="panel autonomous" aria-labelledby="agent-title" data-autonomous>
+        <header class="panel-head">
+          <div>
+            <h2 id="agent-title">Agent autonome</h2>
+            <p class="muted">Formulez un objectif. Un superviseur choisit les spécialistes utiles ; chacun raisonne et appelle lui-même les outils MCP ; un critique vérifie que chaque chiffre provient des données avant de publier la réponse. La conversation est mémorisée.</p>
+          </div>
+          <button class="btn btn-quiet" type="button" data-agent-reset title="Effacer la mémoire de l'agent">{{ icon("reset") }}Oublier</button>
+        </header>
+
+        <noscript>{{ alert("JavaScript requis", "L'agent autonome s'exécute en direct dans le navigateur. Le pipeline ci-dessus fonctionne sans JavaScript.", "warning") }}</noscript>
+
+        <ol class="crew" data-crew aria-label="Équipe d'agents">
+          {% for member in [("planner", "Superviseur", "Planifie"), ("analyste_kpi", "Analyste KPI", "KPI · SQL"), ("auditeur_qualite", "Auditeur qualité", "Profil · anomalies"), ("previsionniste", "Prévisionniste", "Tendance · prévision"), ("synthesizer", "Rédacteur", "Synthèse"), ("critic", "Critique", "Ancrage · pertinence")] %}
+          <li class="crew-member" data-crew-member="{{ member[0] }}">
+            <span class="crew-dot" aria-hidden="true"></span>
+            <strong>{{ member[1] }}</strong>
+            <small data-crew-note>{{ member[2] }}</small>
+          </li>
+          {% endfor %}
+        </ol>
+
+        <div class="agent-thread" data-agent-thread aria-live="polite">
+          <div class="thread-empty" data-agent-empty>
+            <p class="muted">Exemples d'objectifs :</p>
+            <div class="suggestions">
+              <button type="button" class="chip" data-agent-suggest>Quels sont les 3 segments qui rapportent le plus ?</button>
+              <button type="button" class="chip" data-agent-suggest>Les données sont-elles fiables pour décider ?</button>
+              <button type="button" class="chip" data-agent-suggest>Quelle tendance pour le mois prochain ?</button>
+              <button type="button" class="chip" data-agent-suggest>Fais-moi une analyse complète</button>
+            </div>
+          </div>
+        </div>
+
+        <form class="composer" data-agent-form>
+          <label class="visually-hidden" for="agent_goal">Objectif pour l'agent</label>
+          <textarea id="agent_goal" rows="2" maxlength="500" placeholder="Que voulez-vous savoir ? Les questions de suivi tiennent compte des réponses précédentes." required></textarea>
+          <button class="btn btn-primary" data-agent-run data-busy-label="Agents au travail">{{ icon("play") }}<span>Lancer l'agent</span></button>
+        </form>
+      </section>
+      {% endif %}
+
+      {% if dataset and analysis %}
+      {# ------------------------------------------------------------------ #}
+      {# Interroger en français + SQL                                        #}
+      {# ------------------------------------------------------------------ #}
+      <div class="split">
+        <section id="ask" class="panel" aria-labelledby="ask-title" data-ask>
+          <header class="panel-head">
+            <div>
+              <h2 id="ask-title">Poser une question</h2>
+              <p class="muted">Le modèle traduit en SQL, la requête est validée contre le schéma, puis exécutée en lecture seule. Les questions de suivi tiennent compte des échanges précédents.</p>
+            </div>
+            <form method="post" data-ask-reset>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="reset_nl_sql">
+              <button class="btn btn-quiet" title="Effacer la mémoire de la conversation">{{ icon("reset") }}Oublier</button>
+            </form>
+          </header>
+
+          <div class="llm-note">{{ llm_note() }}</div>
+          <div class="thread" data-thread>
+            {% for exchange in nl_sql_history %}
+              <div class="msg msg-user">{{ exchange.question }}</div>
+              <div class="msg msg-agent"><pre class="sql">{{ exchange.sql }}</pre></div>
+            {% endfor %}
+            {% if nl_result %}
+              <div class="msg msg-agent">{{ result_table(nl_result) }}</div>
+            {% endif %}
+            {% if nl_sql_error %}{{ alert("La question n'a pas abouti", nl_sql_error) }}{% endif %}
+            {% if not nl_sql_history and not nl_result %}
+              <div class="thread-empty" data-thread-empty>
+                <p class="muted">Exemples à essayer :</p>
+                <div class="suggestions">
+                  {% for suggestion in suggestions %}<button type="button" class="chip" data-suggest>{{ suggestion }}</button>{% endfor %}
+                </div>
+              </div>
+            {% endif %}
+          </div>
+
+          <form class="composer" method="post" data-ask-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="run_nl_sql">
+            <label class="visually-hidden" for="nl_question">Votre question</label>
+            <textarea id="nl_question" name="nl_question" rows="2" placeholder="Quelles sont les 5 régions au plus fort chiffre d'affaires ?" required>{{ nl_question }}</textarea>
+            <button class="btn btn-primary" data-busy-label="Réflexion…">Demander</button>
+          </form>
+        </section>
+
+        <section id="sql" class="panel" aria-labelledby="sql-title" data-sql>
+          <header class="panel-head">
+            <div>
+              <h2 id="sql-title">Éditeur SQL</h2>
+              <p class="muted">SELECT et WITH uniquement, une instruction, 1 000 lignes au plus. <kbd>Ctrl</kbd> <kbd>Entrée</kbd> pour exécuter.</p>
+            </div>
+          </header>
+          <form method="post" data-sql-form>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="run_sql">
+            <label class="visually-hidden" for="sql_query">Requête SQL</label>
+            <textarea id="sql_query" class="code-input" name="sql_query" rows="6" spellcheck="false" placeholder='SELECT * FROM "{{ dataset.table_name }}" LIMIT 20;'>{{ sql_query }}</textarea>
+            <div class="row-between">
+              <div class="schema-chips" aria-label="Colonnes SQL, cliquez pour insérer">
+                {% for column in dataset.sql_columns[:14] %}<button type="button" class="chip chip-code" data-insert='"{{ column }}"'>{{ column }}</button>{% endfor %}
+              </div>
+              <button class="btn btn-primary" data-busy-label="Exécution…">{{ icon("play") }}Exécuter</button>
+            </div>
+          </form>
+          <div class="sql-result" data-sql-result>
+            {% if sql_error %}{{ alert("Requête refusée", sql_error) }}{% endif %}
+            {% if sql_result %}{{ result_table(sql_result) }}{% endif %}
+          </div>
+        </section>
+      </div>
+
+      {% if analysis.charts %}
+      <section id="charts" class="panel" aria-labelledby="charts-title">
+        <header class="panel-head"><h2 id="charts-title">Graphiques</h2></header>
+        <div class="charts">
+          {% for chart in analysis.charts %}
+          <figure class="chart{% if chart.type == 'line' %} chart-wide{% endif %}">
+            <figcaption>{{ chart.title }}{% if chart.note %}<small>{{ chart.note }}</small>{% endif %}</figcaption>
+            <div class="chart-canvas"><canvas data-chart-index="{{ loop.index0 }}" aria-label="{{ chart.title }}"></canvas></div>
+          </figure>
+          {% endfor %}
+        </div>
+        <script type="application/json" id="chart-data">{{ analysis.charts|tojson }}</script>
+      </section>
+      {% endif %}
+
+      <section id="quality" class="panel" aria-labelledby="quality-title">
+        <header class="panel-head">
+          <div>
+            <h2 id="quality-title">Données et qualité</h2>
+            <p class="muted">Chaque valeur manquante ou aberrante, cellule par cellule. Une valeur est aberrante si elle sort de la plage normale de sa colonne (Q1 − 3 × IQR à Q3 + 3 × IQR). Les numéros de ligne ne comptent pas la ligne d'en-têtes.</p>
+          </div>
+        </header>
+        {% if original_analysis %}
+        <div data-tabs>
+          <div class="tabs tablist" role="tablist" aria-label="Version du fichier">
+            <button type="button" role="tab" data-tab="origin">Fichier d'origine</button>
+            <button type="button" role="tab" data-tab="clean">Après nettoyage</button>
+          </div>
+          <div data-tab-panel="origin" role="tabpanel"><h3 class="tab-fallback-title">Fichier d'origine</h3>{{ quality_view(original_analysis, "origin") }}</div>
+          <div data-tab-panel="clean" role="tabpanel"><h3 class="tab-fallback-title">Après nettoyage</h3>{{ quality_view(analysis, "clean") }}</div>
+        </div>
+        {% else %}
+          {{ quality_view(analysis, "current") }}
+        {% endif %}
+      </section>
+
+      <div class="split">
+        <section id="clean" class="panel" aria-labelledby="clean-title">
+          <header class="panel-head">
+            <div>
+              <h2 id="clean-title">Nettoyage</h2>
+              <p class="muted">Les étapes s'appliquent au fichier d'origine : relancer le nettoyage ne dégrade jamais les données deux fois.</p>
+            </div>
+          </header>
+          <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="clean_dataset">
+            <fieldset class="options">
+              <legend class="visually-hidden">Étapes de nettoyage</legend>
+              {% for name, label in cleaning_options %}
+              <label class="option"><input type="checkbox" name="{{ name }}" checked><span>{{ label }}</span></label>
+              {% endfor %}
+            </fieldset>
+            <div class="row-between">
+              {% if dataset.cleaned_path %}<a class="btn btn-quiet" href="{{ url_for('pages.download_cleaned_dataset') }}">{{ icon("download") }}CSV nettoyé</a>{% else %}<span></span>{% endif %}
+              <button class="btn btn-primary" data-busy-label="Nettoyage…">{{ icon("brush") }}Nettoyer</button>
+            </div>
+          </form>
+          {% if cleaning_report %}
+          <dl class="before-after">
+            <div><dt>Avant</dt><dd>{{ cleaning_report.original_row_count|num }} lignes, {{ cleaning_report.original_missing_count|num }} vides</dd></div>
+            <div><dt>Après</dt><dd>{{ cleaning_report.final_row_count|num }} lignes, {{ cleaning_report.final_missing_count|num }} vides</dd></div>
+          </dl>
+          {% endif %}
+        </section>
+
+        <section id="report" class="panel" aria-labelledby="report-title">
+          <header class="panel-head">
+            <div>
+              <h2 id="report-title">Synthèse rédigée</h2>
+              <p class="muted">Une note exécutive rédigée par {{ llm.model }} à partir du profil et des indicateurs.</p>
+            </div>
+          </header>
+          <div class="llm-note">{{ llm_note() }}</div>
+          <div class="row-gap">
+            <form method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="generate_ai_report">
+              <button class="btn btn-primary" data-busy-label="Rédaction…">{{ icon("doc") }}{{ "Réécrire" if ai_report else "Rédiger" }} la synthèse</button>
+            </form>
+            <form method="post" action="{{ url_for('pages.download_ai_report') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-quiet" data-busy-label="Mise en page…">{{ icon("download") }}PDF</button>
+            </form>
+          </div>
+          {% if report_error %}{{ alert("La synthèse n'a pas pu être rédigée", report_error) }}{% endif %}
+          {% if ai_report %}<article class="prose" data-markdown>{{ ai_report }}</article>{% endif %}
+        </section>
+      </div>
+      {% endif %}
+    </main>
+  </div>
 </div>
 
-<p>Exécute la séquence complète des 5 agents sur le dataset actif : chaque agent de données interroge le serveur MCP de la plateforme via le protocole officiel plutôt que d'appeler des fonctions Python directement, ce qui rend l'architecture réellement interopérable avec n'importe quel client MCP.</p>
-
-<div class="btn-row"><form method="post"><input type="hidden" name="action" value="generate_multi_agent_report"><button class="btn btn-primary"><i class="bi bi-play-circle-fill"></i>Lancer le pipeline multi-agents</button></form></div>
-
-{% if multi_agent_error %}<div class="flash flash-danger" style="margin-top:14px">{{ multi_agent_error }}</div>{% endif %}
-
-{% if multi_agent_result %}
-<div style="margin-top:18px">
-
-<div class="agent-result-block"><h4><i class="bi bi-bar-chart"></i> Résultat — KPI Agent</h4>
-{% if multi_agent_result.kpis %}<p>{{ multi_agent_result.kpis.overview.row_count }} lignes analysées · {{ multi_agent_result.kpis.overview.missing_percentage }} % de valeurs manquantes · {{ multi_agent_result.kpis.overview.duplicate_percentage }} % de doublons.</p>{% else %}<p>KPI indisponibles.</p>{% endif %}</div>
-
-<div class="agent-result-block"><h4><i class="bi bi-chat-square-text"></i> Résultat — KPI Analyst (IA)</h4>
-<p style="white-space:pre-wrap">{{ multi_agent_result.kpi_analysis or "Analyse indisponible." }}</p></div>
-
-<div class="agent-result-block"><h4><i class="bi bi-exclamation-triangle"></i> Résultat — Anomaly Agent</h4>
-{% if multi_agent_result.anomalies and multi_agent_result.anomalies.applicable %}<p>{{ multi_agent_result.anomalies.anomaly_count }} ligne(s) anormale(s) détectée(s) ({{ multi_agent_result.anomalies.anomaly_percentage }} % du dataset), sur les colonnes {{ multi_agent_result.anomalies.features_used|join(", ") }}.</p>{% else %}<p>{{ (multi_agent_result.anomalies.reason if multi_agent_result.anomalies else "Indisponible.") }}</p>{% endif %}</div>
-
-<div class="agent-result-block"><h4><i class="bi bi-graph-up-arrow"></i> Résultat — Forecast Agent</h4>
-{% if multi_agent_result.forecast and multi_agent_result.forecast.applicable %}<p>Tendance à la {{ multi_agent_result.forecast.trend }} pour « {{ multi_agent_result.forecast.metric }} » : prochaine période estimée à {{ multi_agent_result.forecast.prediction }}.</p>{% else %}<p>{{ (multi_agent_result.forecast.reason if multi_agent_result.forecast else "Indisponible.") }}</p>{% endif %}</div>
-
-<div class="agent-result-block"><h4><i class="bi bi-file-earmark-text"></i> Rapport final assemblé</h4>
-<p style="white-space:pre-wrap">{{ multi_agent_result.final_report }}</p></div>
-
-</div>
-{% endif %}
-</section>
-<section class="grid grid-equal"><article class="card"><div class="card-head"><div class="card-title"><i class="bi bi-terminal"></i><h3>Éditeur SQL manuel</h3></div></div><form method="post"><input type="hidden" name="action" value="run_sql"><textarea name="sql_query" placeholder="SELECT * FROM dataset LIMIT 20;">{{ sql_query }}</textarea><div class="btn-row"><button class="btn btn-primary">Exécuter la requête</button></div></form>{% if sql_error %}<div class="flash flash-danger">{{ sql_error }}</div>{% endif %}{% if sql_columns is not none %}<div class="table-wrap" style="margin-top:12px"><table><thead><tr>{% for c in sql_columns %}<th>{{ c }}</th>{% endfor %}</tr></thead><tbody>{% for row in sql_result %}<tr>{% for v in row %}<td>{{ v if v is not none else "NULL" }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>{% endif %}</article><article class="card section-anchor" id="quality"><div class="card-head"><div class="card-title"><i class="bi bi-shield-check"></i><h3>Qualité et structure</h3></div></div><div class="chips">{% for c in upload_summary.columns %}<span class="chip">{{ c }}</span>{% endfor %}</div>{% if data_profile and data_profile.columns %}<div class="table-wrap" style="margin-top:15px"><table><thead><tr><th>Colonne</th><th>Type</th><th>Manquants</th><th>Uniques</th><th>Outliers</th></tr></thead><tbody>{% for c in data_profile.columns %}<tr><td>{{ c.name|default(c.column) }}</td><td>{{ c.semantic_type|default(c.dtype)|default("—") }}</td><td>{{ c.missing_count|default(0) }}</td><td>{{ c.unique_count|default("—") }}</td><td>{{ c.outlier_count|default(0) }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</article></section><div class="btn-row"><form method="post"><input type="hidden" name="action" value="delete_dataset"><button class="btn btn-danger" onclick="return confirm('Supprimer le dataset actif ?')"><i class="bi bi-trash"></i>Supprimer le dataset</button></form></div>
-{% else %}<section class="card"><div class="empty"><i class="bi bi-bar-chart-line"></i><h3>Aucun dataset actif</h3><p>Importez un fichier CSV ou Excel pour afficher les KPI, graphiques, analyses et agents IA.</p></div></section>{% endif %}</div><footer class="footer">© 2026 BI Platform · Multi-Agent System · Propulsé par IA, LangChain, Ollama et SQLite</footer></main>
-{% if chart_specs %}<script>const specs={{ chart_specs|tojson }};Chart.defaults.color="#91a1bc";Chart.defaults.borderColor="rgba(60,83,117,.35)";const CHART_COLORS=["#6d39f8","#00d993","#ffab17","#ff5576","#08c9e8","#c084fc","#34d399","#fb923c"];specs.forEach((spec,i)=>{const el=document.getElementById(`chart-${i}`);if(!el)return;const datasets=(spec.datasets||[]).map((ds,dsi)=>{if(spec.type==="doughnut"||spec.type==="pie"){return Object.assign({},ds,{backgroundColor:(spec.labels||[]).map((_,li)=>CHART_COLORS[li%CHART_COLORS.length])});}const color=CHART_COLORS[dsi%CHART_COLORS.length];return Object.assign({},ds,{backgroundColor:spec.type==="line"?color+"33":color,borderColor:color,borderWidth:2,tension:.35,fill:spec.type==="line"});});const cfg={type:spec.type||"bar",data:{labels:spec.labels||[],datasets:datasets},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:datasets.length>1||spec.type==="doughnut"||spec.type==="pie"}}}};new Chart(el,cfg)});</script>{% endif %}<script>document.querySelectorAll('.nav a').forEach(a=>a.addEventListener('click',()=>document.getElementById('sidebar').classList.remove('open')))</script></body></html>
+<dialog class="palette" data-palette aria-label="Palette de commandes">
+  <input class="palette-input" type="text" placeholder="Rechercher une section ou une action" data-palette-input autocomplete="off">
+  <ul class="palette-list" role="listbox" data-palette-list></ul>
+</dialog>
+</body>
+</html>

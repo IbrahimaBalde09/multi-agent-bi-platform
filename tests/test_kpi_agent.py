@@ -62,3 +62,21 @@ def test_calculate_dynamic_kpis_overview_matches_dataframe_shape(sample_datafram
     assert kpis["overview"]["row_count"] == len(sample_dataframe)
     assert kpis["overview"]["column_count"] == sample_dataframe.shape[1]
     assert kpis["overview"]["missing_count"] == 0
+
+
+def test_duration_columns_are_not_dates():
+    """« delivery_days » contient « day » mais compte des jours : c'est une
+    mesure numérique, pas une date."""
+    import pandas as pd
+
+    from agents.kpi_agent import calculate_dynamic_kpis
+
+    df = pd.DataFrame(
+        {
+            "order_date": pd.date_range("2025-01-01", periods=30),
+            "delivery_days": [i % 9 + 1 for i in range(30)],
+        }
+    )
+    groups = calculate_dynamic_kpis(df)["column_groups"]
+    assert groups["dates"] == ["order_date"]
+    assert "delivery_days" in groups["numeric"]
