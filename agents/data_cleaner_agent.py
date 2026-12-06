@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from pathlib import Path
 import re
 import unicodedata
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from agents.outliers import outlier_mask
 
 
 def normalize_column_name(column_name: str) -> str:
@@ -15,30 +17,15 @@ def normalize_column_name(column_name: str) -> str:
     Exemple :
         "Chiffre d'Affaires (€)" -> "chiffre_d_affaires"
     """
-    normalized = unicodedata.normalize(
-        "NFKD",
-        str(column_name)
-    )
+    normalized = unicodedata.normalize("NFKD", str(column_name))
 
-    normalized = "".join(
-        character
-        for character in normalized
-        if not unicodedata.combining(character)
-    )
+    normalized = "".join(character for character in normalized if not unicodedata.combining(character))
 
     normalized = normalized.lower().strip()
 
-    normalized = re.sub(
-        r"[^a-z0-9]+",
-        "_",
-        normalized
-    )
+    normalized = re.sub(r"[^a-z0-9]+", "_", normalized)
 
-    normalized = re.sub(
-        r"_+",
-        "_",
-        normalized
-    )
+    normalized = re.sub(r"_+", "_", normalized)
 
     normalized = normalized.strip("_")
 
@@ -68,9 +55,7 @@ def make_unique_column_names(columns) -> list[str]:
         else:
             used_names[base_name] += 1
 
-            unique_columns.append(
-                f"{base_name}_{used_names[base_name]}"
-            )
+            unique_columns.append(f"{base_name}_{used_names[base_name]}")
 
     return unique_columns
 
@@ -81,30 +66,16 @@ def clean_text_series(series: pd.Series) -> pd.Series:
     """
     cleaned = series.copy()
 
-    cleaned = cleaned.apply(
-        lambda value: value.strip()
-        if isinstance(value, str)
-        else value
-    )
+    cleaned = cleaned.apply(lambda value: value.strip() if isinstance(value, str) else value)
 
     cleaned = cleaned.replace(
-        {
-            "": np.nan,
-            "nan": np.nan,
-            "none": np.nan,
-            "null": np.nan,
-            "n/a": np.nan,
-            "na": np.nan
-        }
+        {"": np.nan, "nan": np.nan, "none": np.nan, "null": np.nan, "n/a": np.nan, "na": np.nan}
     )
 
     return cleaned
 
 
-def is_probable_date_column(
-    series: pd.Series,
-    column_name: str
-) -> bool:
+def is_probable_date_column(series: pd.Series, column_name: str) -> bool:
     """
     Détermine si une colonne est probablement une date.
     """
@@ -115,15 +86,12 @@ def is_probable_date_column(
         "created_at",
         "updated_at",
         "order_date",
-        "purchase_date"
+        "purchase_date",
     }
 
     normalized_name = normalize_column_name(column_name)
 
-    if any(
-        keyword in normalized_name
-        for keyword in date_keywords
-    ):
+    if any(keyword in normalized_name for keyword in date_keywords):
         return True
 
     non_null = series.dropna()
@@ -131,58 +99,17 @@ def is_probable_date_column(
     if non_null.empty:
         return False
 
-    if not (
-        pd.api.types.is_object_dtype(series)
-        or pd.api.types.is_string_dtype(series)
-    ):
+    if not (pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series)):
         return False
 
-    parsed = pd.to_datetime(
-        non_null,
-        errors="coerce"
-    )
+    parsed = pd.to_datetime(non_null, errors="coerce")
 
     return float(parsed.notna().mean()) >= 0.80
 
 
-def detect_numeric_outliers(
-    series: pd.Series
-) -> pd.Series:
-    """
-    Retourne un masque booléen indiquant les valeurs
-    aberrantes selon la méthode IQR.
-    """
-    numeric_series = pd.to_numeric(
-        series,
-        errors="coerce"
-    )
-
-    valid_values = numeric_series.dropna()
-
-    result = pd.Series(
-        False,
-        index=series.index
-    )
-
-    if len(valid_values) < 4:
-        return result
-
-    q1 = valid_values.quantile(0.25)
-    q3 = valid_values.quantile(0.75)
-    iqr = q3 - q1
-
-    if iqr == 0:
-        return result
-
-    lower_bound = q1 - 1.5 * iqr
-    upper_bound = q3 + 1.5 * iqr
-
-    result = (
-        (numeric_series < lower_bound)
-        | (numeric_series > upper_bound)
-    ).fillna(False)
-
-    return result
+def detect_numeric_outliers(series: pd.Series, name: object = None) -> pd.Series:
+    """Masque des valeurs aberrantes (règle partagée : agents/outliers.py)."""
+    return outlier_mask(series, name)
 
 
 def clean_dataset(
@@ -194,7 +121,7 @@ def clean_dataset(
     fill_text_missing: bool = True,
     clean_text_values: bool = True,
     convert_dates: bool = True,
-    mark_outliers: bool = True
+    mark_outliers: bool = True,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Nettoie un DataFrame selon les options sélectionnées.
@@ -207,9 +134,7 @@ def clean_dataset(
 
     original_row_count = int(cleaned_df.shape[0])
     original_column_count = int(cleaned_df.shape[1])
-    original_missing_count = int(
-        cleaned_df.isna().sum().sum()
-    )
+    original_missing_count = int(cleaned_df.isna().sum().sum())
 
     report = {
         "original_row_count": original_row_count,
@@ -225,7 +150,7 @@ def clean_dataset(
         "outlier_columns": {},
         "final_row_count": 0,
         "final_column_count": 0,
-        "final_missing_count": 0
+        "final_missing_count": 0,
     }
 
     # --------------------------------------------------------
@@ -233,22 +158,12 @@ def clean_dataset(
     # --------------------------------------------------------
 
     if normalize_columns:
-        old_columns = [
-            str(column)
-            for column in cleaned_df.columns
-        ]
+        old_columns = [str(column) for column in cleaned_df.columns]
 
-        new_columns = make_unique_column_names(
-            cleaned_df.columns
-        )
+        new_columns = make_unique_column_names(cleaned_df.columns)
 
         report["renamed_columns"] = {
-            old: new
-            for old, new in zip(
-                old_columns,
-                new_columns
-            )
-            if old != new
+            old: new for old, new in zip(old_columns, new_columns, strict=False) if old != new
         }
 
         cleaned_df.columns = new_columns
@@ -258,34 +173,22 @@ def clean_dataset(
     # --------------------------------------------------------
 
     if remove_empty_columns:
-        empty_columns = [
-            str(column)
-            for column in cleaned_df.columns
-            if cleaned_df[column].isna().all()
-        ]
+        empty_columns = [str(column) for column in cleaned_df.columns if cleaned_df[column].isna().all()]
 
-        report["removed_empty_columns"] = (
-            empty_columns
-        )
+        report["removed_empty_columns"] = empty_columns
 
         if empty_columns:
-            cleaned_df = cleaned_df.drop(
-                columns=empty_columns
-            )
+            cleaned_df = cleaned_df.drop(columns=empty_columns)
 
     # --------------------------------------------------------
     # Nettoyage des colonnes textuelles
     # --------------------------------------------------------
 
     if clean_text_values:
-        text_columns = cleaned_df.select_dtypes(
-            include=["object", "string"]
-        ).columns
+        text_columns = cleaned_df.select_dtypes(include=["object", "string"]).columns
 
         for column in text_columns:
-            cleaned_df[column] = clean_text_series(
-                cleaned_df[column]
-            )
+            cleaned_df[column] = clean_text_series(cleaned_df[column])
 
     # --------------------------------------------------------
     # Conversion des dates probables
@@ -295,75 +198,48 @@ def clean_dataset(
         for column in list(cleaned_df.columns):
             series = cleaned_df[column]
 
-            if not is_probable_date_column(
-                series,
-                column
-            ):
+            if not is_probable_date_column(series, column):
                 continue
 
-            missing_before = int(
-                series.isna().sum()
-            )
+            missing_before = int(series.isna().sum())
 
-            converted = pd.to_datetime(
-                series,
-                errors="coerce"
-            )
+            converted = pd.to_datetime(series, errors="coerce")
 
-            missing_after = int(
-                converted.isna().sum()
-            )
+            missing_after = int(converted.isna().sum())
 
-            invalid_count = max(
-                0,
-                missing_after - missing_before
-            )
+            invalid_count = max(0, missing_after - missing_before)
 
             cleaned_df[column] = converted
 
-            report[
-                "converted_date_columns"
-            ].append(column)
+            report["converted_date_columns"].append(column)
 
             if invalid_count > 0:
-                report["invalid_date_values"][
-                    column
-                ] = invalid_count
+                report["invalid_date_values"][column] = invalid_count
 
     # --------------------------------------------------------
     # Valeurs manquantes numériques
     # --------------------------------------------------------
 
     if fill_numeric_missing:
-        numeric_columns = cleaned_df.select_dtypes(
-            include=["number"]
-        ).columns
+        numeric_columns = cleaned_df.select_dtypes(include=["number"]).columns
 
         for column in numeric_columns:
-            missing_count = int(
-                cleaned_df[column].isna().sum()
-            )
+            missing_count = int(cleaned_df[column].isna().sum())
 
             if missing_count == 0:
                 continue
 
-            median_value = cleaned_df[
-                column
-            ].median()
+            median_value = cleaned_df[column].median()
 
             if pd.isna(median_value):
                 continue
 
-            cleaned_df[column] = cleaned_df[
-                column
-            ].fillna(median_value)
+            cleaned_df[column] = cleaned_df[column].fillna(median_value)
 
-            report["filled_numeric_values"][
-                column
-            ] = {
+            report["filled_numeric_values"][column] = {
                 "count": missing_count,
                 "strategy": "median",
-                "value": float(median_value)
+                "value": float(median_value),
             }
 
     # --------------------------------------------------------
@@ -371,28 +247,20 @@ def clean_dataset(
     # --------------------------------------------------------
 
     if fill_text_missing:
-        text_columns = cleaned_df.select_dtypes(
-            include=["object", "string"]
-        ).columns
+        text_columns = cleaned_df.select_dtypes(include=["object", "string"]).columns
 
         for column in text_columns:
-            missing_count = int(
-                cleaned_df[column].isna().sum()
-            )
+            missing_count = int(cleaned_df[column].isna().sum())
 
             if missing_count == 0:
                 continue
 
-            cleaned_df[column] = cleaned_df[
-                column
-            ].fillna("Inconnu")
+            cleaned_df[column] = cleaned_df[column].fillna("Inconnu")
 
-            report["filled_text_values"][
-                column
-            ] = {
+            report["filled_text_values"][column] = {
                 "count": missing_count,
                 "strategy": "constant",
-                "value": "Inconnu"
+                "value": "Inconnu",
             }
 
     # --------------------------------------------------------
@@ -400,107 +268,57 @@ def clean_dataset(
     # --------------------------------------------------------
 
     if remove_duplicates:
-        duplicate_count = int(
-            cleaned_df.duplicated().sum()
-        )
+        duplicate_count = int(cleaned_df.duplicated().sum())
 
-        report["removed_duplicate_rows"] = (
-            duplicate_count
-        )
+        report["removed_duplicate_rows"] = duplicate_count
 
         if duplicate_count > 0:
-            cleaned_df = (
-                cleaned_df
-                .drop_duplicates()
-                .reset_index(drop=True)
-            )
+            cleaned_df = cleaned_df.drop_duplicates().reset_index(drop=True)
 
     # --------------------------------------------------------
     # Marquage des valeurs aberrantes
     # --------------------------------------------------------
 
     if mark_outliers:
-        numeric_columns = list(
-            cleaned_df.select_dtypes(
-                include=["number"]
-            ).columns
-        )
+        numeric_columns = list(cleaned_df.select_dtypes(include=["number"]).columns)
 
-        global_outlier_mask = pd.Series(
-            False,
-            index=cleaned_df.index
-        )
+        global_outlier_mask = pd.Series(False, index=cleaned_df.index)
 
         for column in numeric_columns:
-            column_mask = detect_numeric_outliers(
-                cleaned_df[column]
-            )
+            column_mask = detect_numeric_outliers(cleaned_df[column], column)
 
-            outlier_count = int(
-                column_mask.sum()
-            )
+            outlier_count = int(column_mask.sum())
 
             if outlier_count == 0:
                 continue
 
-            report["outlier_columns"][
-                column
-            ] = outlier_count
+            report["outlier_columns"][column] = outlier_count
 
-            global_outlier_mask = (
-                global_outlier_mask
-                | column_mask
-            )
+            global_outlier_mask = global_outlier_mask | column_mask
 
-        cleaned_df["is_outlier"] = (
-            global_outlier_mask
-        )
+        cleaned_df["is_outlier"] = global_outlier_mask
 
-    report["final_row_count"] = int(
-        cleaned_df.shape[0]
-    )
+    report["final_row_count"] = int(cleaned_df.shape[0])
 
-    report["final_column_count"] = int(
-        cleaned_df.shape[1]
-    )
+    report["final_column_count"] = int(cleaned_df.shape[1])
 
-    report["final_missing_count"] = int(
-        cleaned_df.isna().sum().sum()
-    )
+    report["final_missing_count"] = int(cleaned_df.isna().sum().sum())
 
     return cleaned_df, report
 
 
-def save_cleaned_dataset(
-    df: pd.DataFrame,
-    output_directory: Path,
-    original_filename: str
-) -> Path:
+def save_cleaned_dataset(df: pd.DataFrame, output_directory: Path, original_filename: str) -> Path:
     """
     Sauvegarde le dataset nettoyé au format CSV.
     """
-    output_directory.mkdir(
-        parents=True,
-        exist_ok=True
-    )
+    output_directory.mkdir(parents=True, exist_ok=True)
 
-    original_stem = Path(
-        original_filename
-    ).stem
+    original_stem = Path(original_filename).stem
 
-    safe_stem = normalize_column_name(
-        original_stem
-    )
+    safe_stem = normalize_column_name(original_stem)
 
-    output_path = (
-        output_directory
-        / f"{safe_stem}_cleaned.csv"
-    )
+    output_path = output_directory / f"{safe_stem}_cleaned.csv"
 
-    df.to_csv(
-        output_path,
-        index=False,
-        encoding="utf-8-sig"
-    )
+    df.to_csv(output_path, index=False, encoding="utf-8-sig")
 
     return output_path

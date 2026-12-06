@@ -1,6 +1,6 @@
 """Configuration centralisée de l'application.
 
-Toutes les valeurs configurables (secrets, ports, modèle Ollama...) passent
+Toutes les valeurs configurables (secrets, ports, fournisseur LLM...) passent
 par ce module plutôt que par des appels os.getenv() dispersés dans le code
 (comme c'était le cas auparavant dans app_flask.py et utils/db_connection.py).
 
@@ -52,18 +52,15 @@ class AppConfig:
     port: int = int(os.getenv("PORT", "5000"))
     debug: bool = os.getenv("FLASK_DEBUG", "0") == "1"
     max_content_length: int = 50 * 1024 * 1024  # 50 Mo
+    # Cookies « Secure » (envoyés en HTTPS uniquement). Désactivé par défaut
+    # pour le développement local en HTTP ; activé dans render.yaml.
+    secure_cookies: bool = os.getenv("SECURE_COOKIES", "0") == "1"
 
     ollama_model: str = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 
     llm_provider: str = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
     groq_api_key: str = os.getenv("GROQ_API_KEY", "").strip()
     groq_model: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
-
-    db_host: str = os.getenv("DB_HOST", "localhost")
-    db_port: str = os.getenv("DB_PORT", "5432")
-    db_name: str = os.getenv("DB_NAME", "bi_platform")
-    db_user: str = os.getenv("DB_USER", "postgres")
-    db_password: str = os.getenv("DB_PASSWORD", "")
 
 
 config = AppConfig()

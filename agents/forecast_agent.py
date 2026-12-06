@@ -13,7 +13,9 @@ from typing import Any
 import pandas as pd
 from sklearn.linear_model import LinearRegression
 
-from agents.kpi_agent import detect_column_groups
+from agents.kpi_agent import detect_column_groups, pick_primary_measure
+from agents.semantics import is_additive_name
+from agents.timeseries import monthly_series
 
 MIN_PERIODS_FOR_FORECAST = 3
 
@@ -22,20 +24,12 @@ def _pick_forecast_metric(
     dataframe: pd.DataFrame,
     numeric_columns: list[str],
     preferred_metric: str | None,
-) -> str | None:
+) -> tuple[str | None, bool]:
+    """Métrique demandée si elle existe, sinon la mesure métier détectée
+    (chiffre d'affaires...) plutôt que « la colonne la plus variable »."""
     if preferred_metric and preferred_metric in numeric_columns:
-        return preferred_metric
-
-    if not numeric_columns:
-        return None
-
-    variances = (
-        dataframe[numeric_columns]
-        .var(numeric_only=True)
-        .fillna(0)
-        .sort_values(ascending=False)
-    )
-    return str(variances.index[0]) if len(variances) else None
+        return preferred_metric, is_additive_name(preferred_metric)
+    return pick_primary_measure(dataframe, numeric_columns)
 
 
 def forecast_metric(
@@ -59,7 +53,7 @@ def forecast_metric(
     date_columns = column_groups["dates"]
     numeric_columns = column_groups["numeric"]
 
-    selected_metric = _pick_forecast_metric(dataframe, numeric_columns, metric)
+    selected_metric, additive = _pick_forecast_metric(dataframe, numeric_columns, metric)
 
     if not date_columns or not selected_metric:
         return {
@@ -74,12 +68,10 @@ def forecast_metric(
         }
 
     date_column = date_columns[0]
-    working = dataframe[[date_column, selected_metric]].copy()
-    working[date_column] = pd.to_datetime(working[date_column], errors="coerce")
-    working[selected_metric] = pd.to_numeric(working[selected_metric], errors="coerce")
-    working = working.dropna(subset=[date_column, selected_metric])
+    series = monthly_series(dataframe, date_column, selected_metric, additive)
+    monthly = series.frame
 
-    if working.empty:
+    if monthly.empty:
         return {
             "applicable": False,
             "reason": "Impossible d'exploiter la colonne de date ou la métrique choisie.",
@@ -87,12 +79,6 @@ def forecast_metric(
             "prediction": None,
         }
 
-    monthly = (
-        working.groupby(working[date_column].dt.to_period("M"))[selected_metric]
-        .sum()
-        .reset_index()
-    )
-    monthly = monthly.rename(columns={date_column: "period"})
     monthly["period_index"] = range(len(monthly))
 
     if len(monthly) < MIN_PERIODS_FOR_FORECAST:
@@ -108,7 +94,7 @@ def forecast_metric(
         }
 
     model = LinearRegression()
-    model.fit(monthly[["period_index"]], monthly[selected_metric])
+    model.fit(monthly[["period_index"]], monthly["value"])
 
     next_period_index = int(monthly["period_index"].max()) + 1
     next_periods = pd.DataFrame({"period_index": [next_period_index]})
@@ -121,11 +107,13 @@ def forecast_metric(
         "reason": None,
         "metric": selected_metric,
         "date_column": date_column,
-        "periods_used": int(len(monthly)),
+        "periods_used": len(monthly),
+        "aggregation": series.aggregation,
+        "excluded_partial_periods": series.dropped,
         "trend": trend,
         "prediction": round(prediction, 2),
         "history": [
-            {"period": str(row["period"]), "value": round(float(row[selected_metric]), 2)}
+            {"period": str(row["period"]), "value": round(float(row["value"]), 2)}
             for _, row in monthly.iterrows()
         ],
     }

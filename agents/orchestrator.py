@@ -1,15 +1,26 @@
 """Point d'entrée unique du pipeline multi-agents.
 
-Ce module encapsule agents.multi_agent_graph pour offrir une API simple et
-stable à l'application Flask (app_flask.py), indépendante des détails
-d'implémentation internes du graphe LangGraph.
+Expose une API stable à la couche web, indépendante des détails internes du
+graphe LangGraph (agents/multi_agent_graph.py) :
+
+* ``run_pipeline``    — exécution bloquante, retourne le résultat complet ;
+* ``stream_pipeline`` — exécution en flux, un événement par étape (SSE).
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
-from agents.multi_agent_graph import run_multi_agent_analysis
+from agents.multi_agent_graph import (
+    AGENTS,
+    EDGES,
+    run_multi_agent_analysis,
+    stream_multi_agent_analysis,
+    summarize_state,
+)
+
+__all__ = ["AGENTS", "EDGES", "run_pipeline", "stream_pipeline"]
 
 
 def run_pipeline(
@@ -17,23 +28,21 @@ def run_pipeline(
     table_name: str = "dataset",
     dataset_name: str = "dataset",
 ) -> dict[str, Any]:
-    """Exécute le pipeline multi-agents complet sur le dataset actif.
-
-    Retourne un dictionnaire contenant à la fois le rapport final assemblé
-    et les résultats intermédiaires de chaque agent (KPI, analyse, anomalies,
-    prévision), pour permettre à l'interface d'afficher chaque étape.
-    """
     state = run_multi_agent_analysis(
         database_path=database_path,
         table_name=table_name,
         dataset_name=dataset_name,
     )
+    return summarize_state(state)
 
-    return {
-        "final_report": state.get("final_report", ""),
-        "kpis": state.get("kpis"),
-        "kpi_analysis": state.get("kpi_analysis"),
-        "anomalies": state.get("anomalies"),
-        "forecast": state.get("forecast"),
-        "errors": state.get("errors", []),
-    }
+
+def stream_pipeline(
+    database_path: str,
+    table_name: str = "dataset",
+    dataset_name: str = "dataset",
+) -> Iterator[dict[str, Any]]:
+    yield from stream_multi_agent_analysis(
+        database_path=database_path,
+        table_name=table_name,
+        dataset_name=dataset_name,
+    )

@@ -7,7 +7,11 @@ Couvre en particulier la régression corrigée : le texte du LLM contenant
 
 from __future__ import annotations
 
-from agents.pdf_report_agent import generate_pdf_report, _inline_markdown_to_reportlab, _render_markdown_block, _build_styles
+from agents.pdf_report_agent import (
+    _build_styles,
+    _inline_markdown_to_reportlab,
+    _render_markdown_block,
+)
 
 
 def test_inline_markdown_bold_is_converted_to_reportlab_tags():
@@ -43,7 +47,14 @@ def test_generate_pdf_report_creates_a_real_pdf_file(tmp_path, monkeypatch):
     monkeypatch.setattr(pdf_module, "REPORTS_DIR", tmp_path)
 
     ai_report = "### Résumé exécutif\nTexte avec **gras** et une liste :\n1. Un point.\n2. Un autre point."
-    summary = {"row_count": 100, "column_count": 5, "missing_count": 0, "missing_percentage": 0, "duplicate_count": 0, "duplicate_percentage": 0}
+    summary = {
+        "row_count": 100,
+        "column_count": 5,
+        "missing_count": 0,
+        "missing_percentage": 0,
+        "duplicate_count": 0,
+        "duplicate_percentage": 0,
+    }
     profile = {"quality_score": 99, "outlier_count": 0, "empty_columns": [], "constant_columns": []}
     kpis = {"numeric_kpis": [{"column": "revenue", "sum": 1000, "mean": 100, "minimum": 10, "maximum": 500}]}
 

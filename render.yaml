@@ -1,15 +1,18 @@
 services:
   - type: web
     name: multi-agent-bi-platform
-    env: python
+    runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app_flask:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    startCommand: gunicorn app_flask:app --bind 0.0.0.0:$PORT --worker-class gthread --workers 2 --threads 8 --timeout 180
+    healthCheckPath: /api/health
     envVars:
       - key: FLASK_SECRET_KEY
         generateValue: true
       - key: FLASK_DEBUG
         value: "0"
+      - key: SECURE_COOKIES
+        value: "1"
       - key: LLM_PROVIDER
         value: groq
       - key: GROQ_API_KEY

@@ -21,19 +21,13 @@ def get_database_schema(
     database_path = Path(database_path)
 
     if not database_path.exists():
-        raise FileNotFoundError(
-            f"Base SQLite introuvable : {database_path}"
-        )
+        raise FileNotFoundError(f"Base SQLite introuvable : {database_path}")
 
     with sqlite3.connect(database_path) as connection:
-        rows = connection.execute(
-            f"PRAGMA table_info({_quote_identifier(table_name)})"
-        ).fetchall()
+        rows = connection.execute(f"PRAGMA table_info({_quote_identifier(table_name)})").fetchall()
 
     if not rows:
-        raise ValueError(
-            f"La table '{table_name}' est introuvable ou vide."
-        )
+        raise ValueError(f"La table '{table_name}' est introuvable ou vide.")
 
     return {
         "table_name": table_name,
@@ -50,16 +44,9 @@ def get_database_schema(
 
 
 def _schema_to_prompt(schema: dict[str, Any]) -> str:
-    lines = [
-        f'- "{column["name"]}" ({column["type"]})'
-        for column in schema["columns"]
-    ]
+    lines = [f'- "{column["name"]}" ({column["type"]})' for column in schema["columns"]]
 
-    return (
-        f'Table disponible : "{schema["table_name"]}"\n'
-        "Colonnes disponibles :\n"
-        + "\n".join(lines)
-    )
+    return f'Table disponible : "{schema["table_name"]}"\nColonnes disponibles :\n' + "\n".join(lines)
 
 
 def _clean_llm_response(response: str) -> str:
@@ -80,10 +67,9 @@ def _clean_llm_response(response: str) -> str:
     )
 
     if match:
-        sql = sql[match.start():]
+        sql = sql[match.start() :]
 
     return sql.strip()
-
 
 
 def question_to_sql(
@@ -102,9 +88,7 @@ def question_to_sql(
         table_name=table_name,
     )
 
-    conversation_context = history_to_prompt(
-        conversation_history
-    )
+    conversation_context = history_to_prompt(conversation_history)
 
     prompt = f"""
 Tu es un expert SQLite spécialisé en Business Intelligence.

@@ -1,31 +1,30 @@
-# --- Coeur applicatif (app_flask.py) ---
-flask
-pandas
-openpyxl          # lecture des fichiers .xlsx/.xls (pandas.read_excel)
-plotly
-python-dotenv
-scikit-learn
-reportlab         # export PDF du rapport IA
+# Dépendances d'exécution, bornées sur les versions majeures testées.
+# Installez avec : pip install -r requirements.txt
 
-# --- IA & agents ---
-langchain
-langchain-ollama   # fournisseur LLM local (developpement)
-langchain-groq     # fournisseur LLM cloud gratuit (production, voir utils/llm_provider.py)
-langgraph
+# --- Web ---
+flask>=3.1,<4
+gunicorn>=23,<27
 
-# --- Serveur de production ---
-gunicorn
+# --- Données ---
+pandas>=2.2,<4
+numpy>=2,<3
+openpyxl>=3.1,<4
+scikit-learn>=1.5,<2
+reportlab>=4,<6
+
+# --- Agents ---
+# >= 1.6 : les versions antérieures importent « transformers » (et PyTorch)
+# au chargement, ce qui plante si PyTorch est défectueux. Voir utils/runtime_guards.py.
+langchain-core>=1.6,<2
+langchain-ollama>=1,<2
+langchain-groq>=1,<2
+langgraph>=1,<2
 
 # --- MCP (Model Context Protocol) ---
-# Version epinglee volontairement : mcp 2.0 (sorti en 2026) modifie l'API
-# FastMCP et casse mcp_server/server.py. Ne pas mettre a jour sans adapter
-# le code du serveur en consequence.
-mcp==1.9.4
+# >= 1.30 obligatoire : mcp 1.9.x importe un symbole interne de pydantic
+# (eval_type_backport) supprimé dans pydantic 2.14, ce qui casse le
+# serveur MCP sur toute installation fraîche. < 2 : l'API FastMCP change
+# en 2.0.
+mcp>=1.30,<2
 
-# --- Optionnel / herite (legacy/) ---
-# Uniquement necessaire si vous relancez les scripts PostgreSQL historiques
-# de legacy/app/db/ ou legacy/agents/mcp/ -- le flux principal de
-# l'application utilise SQLite (aucune base externe requise). Voir README.md.
-sqlalchemy
-psycopg2-binary
-duckdb
+python-dotenv>=1,<2

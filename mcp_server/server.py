@@ -18,6 +18,7 @@ mcp_server.client.MCPBIClient, qui lui parle en stdio.
 """
 
 import sys
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -37,12 +38,30 @@ from agents.query_validator import validate_against_database  # noqa: E402
 from agents.sql_agent import run_sql  # noqa: E402
 from services.dataset_service import read_dataset_database  # noqa: E402
 
-mcp = FastMCP("bi-platform")
+# Le serveur parle sur stdio : on garde stderr silencieux pour ne pas noyer
+# les journaux du processus parent (Flask, pytest).
+warnings.filterwarnings("ignore", category=UserWarning)
+mcp = FastMCP("bi-platform", log_level="WARNING")
 
 
 def _load_dataset(database_path: str, table_name: str):
     """Recharge le dataset actif depuis sa base SQLite dédiée."""
     return read_dataset_database(Path(database_path), table_name)
+
+
+@mcp.tool()
+def describe_schema(database_path: str, table_name: str = "dataset", sample_rows: int = 3) -> dict[str, Any]:
+    """Décrit la table du dataset actif : colonnes, types SQL, nombre de lignes
+    et quelques lignes d'exemple. À appeler en premier pour écrire du SQL juste.
+    """
+    from agents.nl_sql_agent import get_database_schema
+
+    schema = get_database_schema(database_path, table_name)
+    dataframe = _load_dataset(database_path, table_name)
+    sample = dataframe.head(max(0, min(int(sample_rows), 10)))
+    schema["row_count"] = len(dataframe)
+    schema["sample_rows"] = sample.astype(object).where(sample.notna(), None).astype(str).to_dict("records")
+    return schema
 
 
 @mcp.tool()
@@ -71,12 +90,14 @@ def get_kpis(database_path: str, table_name: str = "dataset") -> dict[str, Any]:
 def detect_dataset_anomalies(
     database_path: str,
     table_name: str = "dataset",
-    contamination: float = 0.1,
+    contamination: float | None = None,
 ) -> dict[str, Any]:
-    """Détecte les lignes anormales du dataset actif via Isolation Forest.
+    """Détecte les lignes nettement atypiques du dataset actif.
 
-    Le paramètre contamination (entre 0 et 0.5) contrôle la proportion de
-    lignes attendue comme anormale, 0.1 étant une valeur de départ raisonnable.
+    Sans proportion imposée : Isolation Forest (barrière de Tukey sur les
+    scores) et z-score robuste par colonne. Chaque ligne signalée est
+    expliquée par ses colonnes extrêmes. ``contamination`` (0 à 0,5),
+    facultatif, force l'ancien mode « les X % les plus atypiques ».
     """
     dataframe = _load_dataset(database_path, table_name)
     return detect_anomalies(dataframe, contamination=contamination)
@@ -114,7 +135,7 @@ def run_readonly_sql(
     return {
         "columns": [str(column) for column in result.columns],
         "rows": result.where(result.notna(), None).astype(object).values.tolist(),
-        "row_count": int(len(result)),
+        "row_count": len(result),
         "was_truncated": bool(result.attrs.get("was_truncated", False)),
     }
 

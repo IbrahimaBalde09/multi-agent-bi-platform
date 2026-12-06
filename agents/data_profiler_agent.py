@@ -5,6 +5,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from agents.outliers import outlier_bounds, outlier_mask
+from agents.semantics import is_identifier_name, is_person_name
 
 NULL_LIKE_VALUES = {
     "",
@@ -92,10 +94,7 @@ def _is_probable_date_series(
     if pd.api.types.is_datetime64_any_dtype(series):
         return True
 
-    if not (
-        pd.api.types.is_object_dtype(series)
-        or pd.api.types.is_string_dtype(series)
-    ):
+    if not (pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series)):
         return False
 
     non_null = series.dropna()
@@ -157,23 +156,12 @@ def _semantic_type(
     non_null_count = int(series.notna().sum())
     unique_count = int(series.nunique(dropna=True))
 
-    normalized_name = str(column_name).strip().lower()
-
-    if any(
-        token in normalized_name
-        for token in (
-            "id",
-            "identifier",
-            "identifiant",
-            "code",
-            "email",
-            "phone",
-            "telephone",
-            "name",
-            "nom",
-        )
-    ):
+    # Mots entiers : « nombre_medicaments » n'est pas un nom de personne,
+    # « liquidite » n'est pas un identifiant.
+    if is_identifier_name(column_name):
         return "identifiant/texte"
+    if is_person_name(column_name):
+        return "texte"
 
     if non_null_count > 0:
         unique_ratio = unique_count / non_null_count
@@ -186,49 +174,18 @@ def _semantic_type(
 
 def _detect_numeric_outliers(
     series: pd.Series,
+    name: object = None,
 ) -> tuple[int, float | None, float | None]:
-    """
-    Détecte les outliers par méthode IQR.
-
-    Les booléens sont explicitement exclus afin d'éviter
-    l'erreur NumPy :
-    "numpy boolean subtract is not supported".
-    """
-    if pd.api.types.is_bool_dtype(series):
+    """Nombre d'aberrantes et plage normale (règle partagée : agents/outliers.py)."""
+    bounds = outlier_bounds(series, name)
+    if bounds is None:
         return 0, None, None
-
-    numeric = pd.to_numeric(
-        series,
-        errors="coerce",
-    ).dropna()
-
-    if numeric.empty or len(numeric) < 4:
-        return 0, None, None
-
-    # Conversion explicite en float pour éviter toute opération
-    # arithmétique sur des booléens NumPy.
-    numeric = numeric.astype(float)
-
-    q1 = float(numeric.quantile(0.25))
-    q3 = float(numeric.quantile(0.75))
-    iqr = q3 - q1
-
-    if not np.isfinite(iqr) or iqr <= 0:
-        return 0, q1, q3
-
-    lower_bound = q1 - 1.5 * iqr
-    upper_bound = q3 + 1.5 * iqr
-
-    mask = (
-        (numeric < lower_bound)
-        | (numeric > upper_bound)
-    )
-
-    return int(mask.sum()), lower_bound, upper_bound
+    return int(outlier_mask(series, name).sum()), bounds[0], bounds[1]
 
 
 def _safe_numeric_statistics(
     series: pd.Series,
+    column_name: object = None,
 ) -> dict[str, Any]:
     """
     Calcule les statistiques numériques sans planter
@@ -265,20 +222,14 @@ def _safe_numeric_statistics(
 
     numeric = numeric.astype(float)
 
-    outlier_count, lower_bound, upper_bound = (
-        _detect_numeric_outliers(numeric)
-    )
+    outlier_count, lower_bound, upper_bound = _detect_numeric_outliers(numeric, column_name)
 
     return {
         "minimum": _to_python_value(numeric.min()),
         "maximum": _to_python_value(numeric.max()),
         "mean": _to_python_value(numeric.mean()),
         "median": _to_python_value(numeric.median()),
-        "standard_deviation": (
-            _to_python_value(numeric.std())
-            if len(numeric) > 1
-            else 0
-        ),
+        "standard_deviation": (_to_python_value(numeric.std()) if len(numeric) > 1 else 0),
         "outlier_count": outlier_count,
         "outlier_lower_bound": _to_python_value(lower_bound),
         "outlier_upper_bound": _to_python_value(upper_bound),
@@ -362,14 +313,14 @@ def _build_column_profile(
     """
     series = dataframe[column_name]
 
-    row_count = int(len(series))
+    row_count = len(series)
     missing_count = int(series.isna().sum())
     non_null_count = row_count - missing_count
     unique_count = int(series.nunique(dropna=True))
     semantic_type = _semantic_type(series, column_name)
 
     if semantic_type in {"entier", "décimal", "numérique"}:
-        statistics = _safe_numeric_statistics(series)
+        statistics = _safe_numeric_statistics(series, column_name)
 
     elif semantic_type == "date":
         statistics = _safe_date_statistics(series)
@@ -394,22 +345,11 @@ def _build_column_profile(
         "row_count": row_count,
         "non_null_count": non_null_count,
         "missing_count": missing_count,
-        "missing_percentage": (
-            round(missing_count / row_count * 100, 2)
-            if row_count > 0
-            else 0
-        ),
+        "missing_percentage": (round(missing_count / row_count * 100, 2) if row_count > 0 else 0),
         "unique_count": unique_count,
-        "unique_percentage": (
-            round(unique_count / non_null_count * 100, 2)
-            if non_null_count > 0
-            else 0
-        ),
+        "unique_percentage": (round(unique_count / non_null_count * 100, 2) if non_null_count > 0 else 0),
         "is_empty": bool(missing_count == row_count),
-        "is_constant": bool(
-            non_null_count > 0
-            and unique_count <= 1
-        ),
+        "is_constant": bool(non_null_count > 0 and unique_count <= 1),
         "examples": _sample_values(series),
         **statistics,
     }
@@ -441,22 +381,10 @@ def _calculate_quality_score(
         return 0.0
 
     missing_ratio = missing_count / total_cells
-    duplicate_ratio = (
-        duplicate_count / row_count
-        if row_count > 0
-        else 0
-    )
+    duplicate_ratio = duplicate_count / row_count if row_count > 0 else 0
     outlier_ratio = outlier_count / total_cells
-    empty_column_ratio = (
-        empty_column_count / column_count
-        if column_count > 0
-        else 0
-    )
-    constant_column_ratio = (
-        constant_column_count / column_count
-        if column_count > 0
-        else 0
-    )
+    empty_column_ratio = empty_column_count / column_count if column_count > 0 else 0
+    constant_column_ratio = constant_column_count / column_count if column_count > 0 else 0
 
     score = 100.0
     score -= min(missing_ratio * 100 * 0.45, 45)
@@ -479,14 +407,10 @@ def profile_dataset(
     "numpy boolean subtract, the `-` operator is not supported".
     """
     if dataframe is None:
-        raise ValueError(
-            "Aucun dataset n'a été fourni au profiler."
-        )
+        raise ValueError("Aucun dataset n'a été fourni au profiler.")
 
     if not isinstance(dataframe, pd.DataFrame):
-        raise TypeError(
-            "profile_dataset attend un objet pandas.DataFrame."
-        )
+        raise TypeError("profile_dataset attend un objet pandas.DataFrame.")
 
     row_count = int(dataframe.shape[0])
     column_count = int(dataframe.shape[1])
@@ -499,32 +423,15 @@ def profile_dataset(
         for column in dataframe.columns
     ]
 
-    missing_count = int(
-        dataframe.isna().sum().sum()
-    )
+    missing_count = int(dataframe.isna().sum().sum())
 
-    duplicate_count = int(
-        dataframe.duplicated().sum()
-    )
+    duplicate_count = int(dataframe.duplicated().sum())
 
-    empty_columns = [
-        item["name"]
-        for item in column_profiles
-        if item["is_empty"]
-    ]
+    empty_columns = [item["name"] for item in column_profiles if item["is_empty"]]
 
-    constant_columns = [
-        item["name"]
-        for item in column_profiles
-        if item["is_constant"]
-    ]
+    constant_columns = [item["name"] for item in column_profiles if item["is_constant"]]
 
-    outlier_count = int(
-        sum(
-            int(item.get("outlier_count", 0) or 0)
-            for item in column_profiles
-        )
-    )
+    outlier_count = int(sum(int(item.get("outlier_count", 0) or 0) for item in column_profiles))
 
     semantic_type_counts: dict[str, int] = {}
 
@@ -555,9 +462,7 @@ def profile_dataset(
         "missing_count": missing_count,
         "missing_percentage": (
             round(
-                missing_count
-                / (row_count * column_count)
-                * 100,
+                missing_count / (row_count * column_count) * 100,
                 2,
             )
             if row_count > 0 and column_count > 0

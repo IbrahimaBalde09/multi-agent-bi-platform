@@ -47,7 +47,7 @@ REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 # Palette reprise du dashboard web (static/dashboard.css) pour une identité
 # visuelle cohérente entre l'application et le document exporté.
-COLOR_PRIMARY = colors.HexColor("#4c2ec7")   # violet foncé (accent dashboard)
+COLOR_PRIMARY = colors.HexColor("#4c2ec7")  # violet foncé (accent dashboard)
 COLOR_PRIMARY_LIGHT = colors.HexColor("#efeafd")
 COLOR_TEXT = colors.HexColor("#1a1f2e")
 COLOR_MUTED = colors.HexColor("#5b6478")
@@ -58,11 +58,7 @@ COLOR_HEADER_BG = colors.HexColor("#1e1b3a")
 
 def _escape(value: Any) -> str:
     text = str(value if value is not None else "N/A")
-    return (
-        text.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-    )
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def _inline_markdown_to_reportlab(text: str) -> str:
@@ -165,43 +161,104 @@ def _render_markdown_block(raw_text: str, styles: dict) -> list:
 def _build_styles():
     base = getSampleStyleSheet()
 
-    base.add(ParagraphStyle(
-        name="ReportTitle", parent=base["Title"], alignment=TA_CENTER,
-        textColor=colors.white, fontSize=22, leading=26, spaceAfter=4,
-    ))
-    base.add(ParagraphStyle(
-        name="ReportSubtitle", parent=base["Normal"], alignment=TA_CENTER,
-        textColor=colors.HexColor("#c9c3f5"), fontSize=10.5, leading=14,
-    ))
-    base.add(ParagraphStyle(
-        name="Section", parent=base["Heading2"], textColor=COLOR_PRIMARY,
-        fontSize=14, leading=18, spaceBefore=18, spaceAfter=10,
-        borderPadding=0,
-    ))
-    base.add(ParagraphStyle(
-        name="SubHeading1", parent=base["Heading3"], textColor=COLOR_TEXT,
-        fontName="Helvetica-Bold", fontSize=12, leading=16, spaceBefore=10, spaceAfter=6,
-    ))
-    base.add(ParagraphStyle(
-        name="SubHeading2", parent=base["Heading4"], textColor=COLOR_MUTED,
-        fontName="Helvetica-Bold", fontSize=10.5, leading=14, spaceBefore=8, spaceAfter=4,
-    ))
-    base.add(ParagraphStyle(
-        name="BodyBI", parent=base["BodyText"], textColor=COLOR_TEXT,
-        fontSize=10, leading=15, spaceAfter=6, alignment=TA_LEFT,
-    ))
-    base.add(ParagraphStyle(
-        name="MetaInfo", parent=base["Normal"], textColor=COLOR_MUTED,
-        fontSize=9, leading=13,
-    ))
-    base.add(ParagraphStyle(
-        name="CalloutValue", parent=base["Normal"], textColor=COLOR_PRIMARY,
-        fontSize=17, leading=20, fontName="Helvetica-Bold", alignment=TA_CENTER,
-    ))
-    base.add(ParagraphStyle(
-        name="CalloutLabel", parent=base["Normal"], textColor=COLOR_MUTED,
-        fontSize=8, leading=11, alignment=TA_CENTER,
-    ))
+    base.add(
+        ParagraphStyle(
+            name="ReportTitle",
+            parent=base["Title"],
+            alignment=TA_CENTER,
+            textColor=colors.white,
+            fontSize=22,
+            leading=26,
+            spaceAfter=4,
+        )
+    )
+    base.add(
+        ParagraphStyle(
+            name="ReportSubtitle",
+            parent=base["Normal"],
+            alignment=TA_CENTER,
+            textColor=colors.HexColor("#c9c3f5"),
+            fontSize=10.5,
+            leading=14,
+        )
+    )
+    base.add(
+        ParagraphStyle(
+            name="Section",
+            parent=base["Heading2"],
+            textColor=COLOR_PRIMARY,
+            fontSize=14,
+            leading=18,
+            spaceBefore=18,
+            spaceAfter=10,
+            borderPadding=0,
+        )
+    )
+    base.add(
+        ParagraphStyle(
+            name="SubHeading1",
+            parent=base["Heading3"],
+            textColor=COLOR_TEXT,
+            fontName="Helvetica-Bold",
+            fontSize=12,
+            leading=16,
+            spaceBefore=10,
+            spaceAfter=6,
+        )
+    )
+    base.add(
+        ParagraphStyle(
+            name="SubHeading2",
+            parent=base["Heading4"],
+            textColor=COLOR_MUTED,
+            fontName="Helvetica-Bold",
+            fontSize=10.5,
+            leading=14,
+            spaceBefore=8,
+            spaceAfter=4,
+        )
+    )
+    base.add(
+        ParagraphStyle(
+            name="BodyBI",
+            parent=base["BodyText"],
+            textColor=COLOR_TEXT,
+            fontSize=10,
+            leading=15,
+            spaceAfter=6,
+            alignment=TA_LEFT,
+        )
+    )
+    base.add(
+        ParagraphStyle(
+            name="MetaInfo",
+            parent=base["Normal"],
+            textColor=COLOR_MUTED,
+            fontSize=9,
+            leading=13,
+        )
+    )
+    base.add(
+        ParagraphStyle(
+            name="CalloutValue",
+            parent=base["Normal"],
+            textColor=COLOR_PRIMARY,
+            fontSize=17,
+            leading=20,
+            fontName="Helvetica-Bold",
+            alignment=TA_CENTER,
+        )
+    )
+    base.add(
+        ParagraphStyle(
+            name="CalloutLabel",
+            parent=base["Normal"],
+            textColor=COLOR_MUTED,
+            fontSize=8,
+            leading=11,
+            alignment=TA_CENTER,
+        )
+    )
     return base
 
 
@@ -220,20 +277,22 @@ def _header_footer(canvas, document):
 
 
 def _table_style(header_bg=COLOR_HEADER_BG) -> TableStyle:
-    return TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), header_bg),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, 0), 9.5),
-        ("FONTSIZE", (0, 1), (-1, -1), 9),
-        ("GRID", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, COLOR_TABLE_ALT_ROW]),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 7),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-    ])
+    return TableStyle(
+        [
+            ("BACKGROUND", (0, 0), (-1, 0), header_bg),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 9.5),
+            ("FONTSIZE", (0, 1), (-1, -1), 9),
+            ("GRID", (0, 0), (-1, -1), 0.5, COLOR_BORDER),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, COLOR_TABLE_ALT_ROW]),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 7),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ("LEFTPADDING", (0, 0), (-1, -1), 10),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ]
+    )
 
 
 def generate_pdf_report(
@@ -264,48 +323,63 @@ def generate_pdf_report(
 
     # --- Bandeau d'en-tête coloré ---
     header_table = Table(
-        [[Paragraph("Rapport Business Intelligence", styles["ReportTitle"])],
-         [Paragraph(
-             f"Dataset « {_escape(dataset_name)} » · "
-             f"généré le {datetime.now().strftime('%d/%m/%Y à %H:%M')}",
-             styles["ReportSubtitle"],
-         )]],
+        [
+            [Paragraph("Rapport Business Intelligence", styles["ReportTitle"])],
+            [
+                Paragraph(
+                    f"Dataset « {_escape(dataset_name)} » · "
+                    f"généré le {datetime.now().strftime('%d/%m/%Y à %H:%M')}",
+                    styles["ReportSubtitle"],
+                )
+            ],
+        ],
         colWidths=[document.width],
     )
-    header_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), COLOR_HEADER_BG),
-        ("TOPPADDING", (0, 0), (-1, 0), 22),
-        ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
-        ("TOPPADDING", (0, 1), (-1, 1), 2),
-        ("BOTTOMPADDING", (0, 1), (-1, 1), 20),
-    ]))
+    header_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), COLOR_HEADER_BG),
+                ("TOPPADDING", (0, 0), (-1, 0), 22),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 4),
+                ("TOPPADDING", (0, 1), (-1, 1), 2),
+                ("BOTTOMPADDING", (0, 1), (-1, 1), 20),
+            ]
+        )
+    )
     story.append(header_table)
     story.append(Spacer(1, 18))
 
     # --- Chiffres clés en encarts (au lieu d'un simple tableau texte) ---
     quality_score = (profile or {}).get("quality_score", "—")
-    callout_data = [[
-        Paragraph(_escape(summary.get("row_count", "—")), styles["CalloutValue"]),
-        Paragraph(_escape(summary.get("column_count", "—")), styles["CalloutValue"]),
-        Paragraph(f"{_escape(summary.get('missing_percentage', 0))} %", styles["CalloutValue"]),
-        Paragraph(f"{_escape(quality_score)}", styles["CalloutValue"]),
-    ], [
-        Paragraph("Lignes", styles["CalloutLabel"]),
-        Paragraph("Colonnes", styles["CalloutLabel"]),
-        Paragraph("Valeurs manquantes", styles["CalloutLabel"]),
-        Paragraph("Score de qualité", styles["CalloutLabel"]),
-    ]]
+    callout_data = [
+        [
+            Paragraph(_escape(summary.get("row_count", "—")), styles["CalloutValue"]),
+            Paragraph(_escape(summary.get("column_count", "—")), styles["CalloutValue"]),
+            Paragraph(f"{_escape(summary.get('missing_percentage', 0))} %", styles["CalloutValue"]),
+            Paragraph(f"{_escape(quality_score)}", styles["CalloutValue"]),
+        ],
+        [
+            Paragraph("Lignes", styles["CalloutLabel"]),
+            Paragraph("Colonnes", styles["CalloutLabel"]),
+            Paragraph("Valeurs manquantes", styles["CalloutLabel"]),
+            Paragraph("Score de qualité", styles["CalloutLabel"]),
+        ],
+    ]
     callout_width = document.width / 4
     callout_table = Table(callout_data, colWidths=[callout_width] * 4)
-    callout_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), COLOR_PRIMARY_LIGHT),
-        ("BOX", (0, 0), (-1, -1), 0.75, COLOR_BORDER),
-        ("INNERGRID", (0, 0), (-1, -1), 0.75, colors.white),
-        ("TOPPADDING", (0, 0), (-1, 0), 14),
-        ("BOTTOMPADDING", (0, 0), (-1, 0), 2),
-        ("TOPPADDING", (0, 1), (-1, 1), 0),
-        ("BOTTOMPADDING", (0, 1), (-1, 1), 14),
-    ]))
+    callout_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), COLOR_PRIMARY_LIGHT),
+                ("BOX", (0, 0), (-1, -1), 0.75, COLOR_BORDER),
+                ("INNERGRID", (0, 0), (-1, -1), 0.75, colors.white),
+                ("TOPPADDING", (0, 0), (-1, 0), 14),
+                ("BOTTOMPADDING", (0, 0), (-1, 0), 2),
+                ("TOPPADDING", (0, 1), (-1, 1), 0),
+                ("BOTTOMPADDING", (0, 1), (-1, 1), 14),
+            ]
+        )
+    )
     story.append(callout_table)
     story.append(Spacer(1, 20))
 
@@ -320,7 +394,9 @@ def generate_pdf_report(
         ["Doublons", _escape(summary.get("duplicate_count"))],
         ["Taux de doublons", f"{_escape(summary.get('duplicate_percentage'))} %"],
     ]
-    overview_table = Table(overview_rows, colWidths=[document.width * 0.55, document.width * 0.45], repeatRows=1)
+    overview_table = Table(
+        overview_rows, colWidths=[document.width * 0.55, document.width * 0.45], repeatRows=1
+    )
     overview_table.setStyle(_table_style())
     story.append(overview_table)
 
@@ -334,7 +410,9 @@ def generate_pdf_report(
             ["Colonnes vides", _escape(len(profile.get("empty_columns", [])))],
             ["Colonnes constantes", _escape(len(profile.get("constant_columns", [])))],
         ]
-        quality_table = Table(quality_rows, colWidths=[document.width * 0.55, document.width * 0.45], repeatRows=1)
+        quality_table = Table(
+            quality_rows, colWidths=[document.width * 0.55, document.width * 0.45], repeatRows=1
+        )
         quality_table.setStyle(_table_style())
         story.append(quality_table)
 
@@ -350,11 +428,18 @@ def generate_pdf_report(
         story.append(Paragraph("4. Principaux KPI numériques", styles["Section"]))
         rows = [["Colonne", "Somme", "Moyenne", "Minimum", "Maximum"]]
         for item in numeric_kpis[:12]:
-            rows.append([
-                _escape(item.get("column")), _escape(item.get("sum")), _escape(item.get("mean")),
-                _escape(item.get("minimum")), _escape(item.get("maximum")),
-            ])
-        kpi_table = Table(rows, repeatRows=1, colWidths=[document.width * w for w in (0.28, 0.18, 0.18, 0.18, 0.18)])
+            rows.append(
+                [
+                    _escape(item.get("column")),
+                    _escape(item.get("sum")),
+                    _escape(item.get("mean")),
+                    _escape(item.get("minimum")),
+                    _escape(item.get("maximum")),
+                ]
+            )
+        kpi_table = Table(
+            rows, repeatRows=1, colWidths=[document.width * w for w in (0.28, 0.18, 0.18, 0.18, 0.18)]
+        )
         kpi_table.setStyle(_table_style())
         story.append(kpi_table)
 

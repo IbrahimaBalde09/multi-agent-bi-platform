@@ -25,7 +25,7 @@ from agents.query_validator import validate_against_database, validate_sql_synta
     ],
 )
 def test_rejects_non_read_only_or_multi_statement_queries(forbidden_query):
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         validate_sql_syntax_and_policy(forbidden_query)
 
 
@@ -43,7 +43,7 @@ def test_allows_select_and_with_queries(allowed_query):
 
 
 def test_validate_against_database_rejects_unknown_table(sample_sqlite_db):
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         validate_against_database(
             query="SELECT * FROM une_table_qui_nexiste_pas",
             database_path=sample_sqlite_db,
