@@ -19,6 +19,9 @@ class Specialist:
     system_prompt: str
     allowed_tools: frozenset[str]
     default_tools: tuple[str, ...] = field(default_factory=tuple)
+    # Au moins un de ces outils doit être appelé avant de conclure : c'est la
+    # source de vérité du rôle (un auditeur qui n'a pas audité invente).
+    required_tools: tuple[str, ...] = field(default_factory=tuple)
     max_steps: int = 6
 
 
@@ -60,6 +63,7 @@ SPECIALISTS: dict[str, Specialist] = {
                 {"describe_schema", "profile_active_dataset", "detect_dataset_anomalies", "run_readonly_sql"}
             ),
             default_tools=("profile_active_dataset", "detect_dataset_anomalies"),
+            required_tools=("detect_dataset_anomalies", "profile_active_dataset"),
         ),
         Specialist(
             id="previsionniste",
@@ -71,6 +75,7 @@ SPECIALISTS: dict[str, Specialist] = {
             ),
             allowed_tools=frozenset({"describe_schema", "forecast_dataset_metric", "run_readonly_sql"}),
             default_tools=("forecast_dataset_metric",),
+            required_tools=("forecast_dataset_metric",),
         ),
     )
 }

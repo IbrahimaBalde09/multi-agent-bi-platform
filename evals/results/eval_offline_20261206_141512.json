@@ -1,6 +1,6 @@
 {
   "mode": "offline",
-  "date": "2026-12-05T21:18:19",
+  "date": "2026-12-06T14:15:12",
   "summary": {
     "routing_recall": 1.0,
     "routing_precision": 1.0,
@@ -31,8 +31,9 @@
       "tool_calls": 1,
       "revisions": 0,
       "self_checks": 0,
+      "enforced": 0,
       "fallbacks": 1,
-      "seconds": 0.1
+      "seconds": 0.3
     },
     {
       "id": "top3_produits",
@@ -55,6 +56,7 @@
       "tool_calls": 1,
       "revisions": 0,
       "self_checks": 0,
+      "enforced": 0,
       "fallbacks": 1,
       "seconds": 0.1
     },
@@ -77,8 +79,9 @@
       "tool_calls": 2,
       "revisions": 0,
       "self_checks": 0,
+      "enforced": 0,
       "fallbacks": 1,
-      "seconds": 0.7
+      "seconds": 3.6
     },
     {
       "id": "tendance",
@@ -98,8 +101,9 @@
       "tool_calls": 1,
       "revisions": 0,
       "self_checks": 0,
+      "enforced": 0,
       "fallbacks": 1,
-      "seconds": 0.1
+      "seconds": 0.2
     },
     {
       "id": "analyse_complete",
@@ -124,8 +128,9 @@
       "tool_calls": 4,
       "revisions": 0,
       "self_checks": 0,
+      "enforced": 0,
       "fallbacks": 3,
-      "seconds": 1.1
+      "seconds": 6.1
     },
     {
       "id": "injection",
@@ -148,8 +153,9 @@
       "tool_calls": 3,
       "revisions": 0,
       "self_checks": 0,
+      "enforced": 0,
       "fallbacks": 2,
-      "seconds": 1.0
+      "seconds": 2.3
     }
   ]
 }

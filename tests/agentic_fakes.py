@@ -171,10 +171,14 @@ class ScriptedChatModel:
         self.script = script
         self.calls: list[str] = []
         self.bound_tools: dict[str, list[str]] = {}
+        self.tool_choices: list[str] = []
         self._lock = threading.Lock()
 
-    def bind_tools(self, tools):
+    def bind_tools(self, tools, tool_choice: str | None = None):
         model = self
+        if tool_choice:
+            with self._lock:
+                self.tool_choices.append(tool_choice)
 
         class _Bound:
             def invoke(self, messages):

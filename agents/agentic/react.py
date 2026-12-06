@@ -8,6 +8,9 @@ réels des petits modèles locaux :
 * outil inconnu ou arguments invalides : l'erreur est renvoyée au modèle
   comme observation, il peut se corriger ;
 * budget d'itérations épuisé : le modèle est sommé de conclure sans outil ;
+* outil décisif sauté (prévision, audit, SQL pour un classement) : l'agent est
+  relancé avec ``tool_choice`` forcé, puis, s'il s'obstine, l'appel est imposé
+  par le code et l'agent conclut à partir du résultat réel ;
 * modèle indisponible : exécution déterministe des outils par défaut.
 """
 
@@ -72,11 +75,14 @@ def run_react_agent(
         ),
     ]
     steps = 0
-    nudged = False
+    nudged: set[str] = set()
+    enforced: set[str] = set()
     try:
         bound = model.bind_tools(tools)
+        next_model = bound
         for steps in range(1, specialist.max_steps + 1):  # noqa: B007 - steps sert après la boucle
-            reply: AIMessage = bound.invoke(messages)
+            reply: AIMessage = next_model.invoke(messages)
+            next_model = bound
             calls = list(reply.tool_calls or []) or _inline_tool_call(reply, set(by_name))
             if calls and not reply.tool_calls:
                 reply = AIMessage(content="", tool_calls=calls)
@@ -84,19 +90,29 @@ def run_react_agent(
 
             thought = _text(reply)
             if not calls:
-                if not nudged and _skipped_required_sql(task, by_name, messages):
-                    # Auto-vérification : un classement sans requête SQL est presque
-                    # toujours inventé (observé avec les petits modèles locaux).
-                    nudged = True
-                    emit({"type": "self_check", "agent": specialist.id, "text": SQL_NUDGE})
-                    messages.append(HumanMessage(SQL_NUDGE))
+                missing = missing_required_tool(task, specialist, by_name, messages)
+                if missing and missing not in nudged:
+                    # 1. Auto-vérification : l'agent conclut sans la source de vérité
+                    #    de son rôle. On le relance, en forçant l'outil si le
+                    #    fournisseur le permet (tool_choice).
+                    nudged.add(missing)
+                    text = nudge_text(missing)
+                    emit({"type": "self_check", "agent": specialist.id, "tool": missing, "text": text})
+                    messages.append(HumanMessage(text))
+                    next_model = _forced(model, tools, missing, bound)
                     continue
+                if missing and missing not in enforced:
+                    # 2. Toujours rien : l'appel est imposé par le code, puis l'agent
+                    #    conclut à partir du résultat réel.
+                    enforced.add(missing)
+                    if _enforce(model, missing, by_name, messages, specialist, emit):
+                        continue
                 return _done(specialist, thought, steps, used_llm=True)
             if thought:
                 emit({"type": "thought", "agent": specialist.id, "text": thought[:600]})
 
             for call in calls:
-                messages.append(ToolMessage(_execute(by_name, call), tool_call_id=call["id"]))
+                messages.append(_tool_message(by_name, call))
 
         # Itérations épuisées : on exige une conclusion sans outil.
         messages.append(HumanMessage("Nombre d'étapes maximal atteint. Conclus maintenant, sans outil."))
@@ -112,22 +128,115 @@ SQL_NUDGE = (
     "exécuté aucune requête run_readonly_sql. Exécute la requête SQL adaptée, puis conclus "
     "uniquement à partir de son résultat."
 )
+TOOL_NUDGE = (
+    "Vérification : tu conclus sans avoir appelé {tool}, la source de vérité de ton rôle. "
+    "Appelle {tool} maintenant, puis conclus uniquement à partir de son résultat."
+)
+SQL_ONLY = (
+    "Écris uniquement la requête SQL (SQLite, lecture seule, SELECT) qui répond à ta mission, "
+    "dans un bloc ```sql```, sans aucune explication. Utilise les noms exacts de la table et des colonnes."
+)
+CONCLUDE = "Voici le résultat de l'appel. Conclus maintenant, sans outil, uniquement à partir de ces données."
+
 _NEEDS_SQL = re.compile(
     r"\btop\b|\bles \d+\b|plus (?:de|gros|grand|fort|élevé)|moins (?:de|élevé)|classement|meilleur|pire|"
     r"répartition|\bpar\s+\w+",
     re.IGNORECASE,
 )
+_SQL_BLOCK = re.compile(r"```(?:sql)?\s*(.+?)```", re.DOTALL | re.IGNORECASE)
+_SQL_BARE = re.compile(r"\b((?:WITH|SELECT)\b.+?)(?:;|$)", re.DOTALL | re.IGNORECASE)
 
 
-def _skipped_required_sql(task: str, by_name: dict[str, StructuredTool], messages: list[BaseMessage]) -> bool:
-    if "run_readonly_sql" not in by_name or not _NEEDS_SQL.search(task):
-        return False
-    return not any(
-        call["name"] == "run_readonly_sql"
+def nudge_text(tool: str) -> str:
+    return SQL_NUDGE if tool == "run_readonly_sql" else TOOL_NUDGE.format(tool=tool)
+
+
+def _called(messages: list[BaseMessage]) -> set[str]:
+    """Outils appelés **avec succès** : une requête SQL en erreur ne compte pas."""
+    succeeded = {m.tool_call_id for m in messages if isinstance(m, ToolMessage) and m.status != "error"}
+    return {
+        call["name"]
         for message in messages
         if isinstance(message, AIMessage)
         for call in message.tool_calls or []
-    )
+        if call["id"] in succeeded
+    }
+
+
+def missing_required_tool(
+    task: str, specialist: Specialist, by_name: dict[str, Any], messages: list[BaseMessage]
+) -> str | None:
+    """Outil décisif que l'agent n'a pas encore appelé, ou ``None``.
+
+    * l'outil requis par le rôle (``Specialist.required_tools``, l'un d'eux suffit) ;
+    * ``run_readonly_sql`` quand la mission demande un classement ou un agrégat
+      par catégorie : sans requête, l'association entité → valeur est inventée.
+    """
+    called = _called(messages)
+    required = [name for name in specialist.required_tools if name in by_name]
+    if required and not called & set(required):
+        return required[0]
+    if "run_readonly_sql" in by_name and _NEEDS_SQL.search(task) and "run_readonly_sql" not in called:
+        return "run_readonly_sql"
+    return None
+
+
+def _forced(model: Any, tools: list[StructuredTool], name: str, default: Any) -> Any:
+    """Modèle lié avec ``tool_choice`` imposé (Groq/OpenAI ; Ollama l'ignore)."""
+    try:
+        return model.bind_tools(tools, tool_choice=name)
+    except Exception:  # noqa: BLE001 - fournisseur sans tool_choice
+        return default
+
+
+def extract_sql(text: str) -> str | None:
+    match = _SQL_BLOCK.search(text) or _SQL_BARE.search(text)
+    if not match:
+        return None
+    sql = match.group(1).strip().rstrip(";").strip()
+    return sql if re.match(r"(?is)^\s*(with|select)\b", sql) else None
+
+
+def _append_call(
+    by_name: dict[str, StructuredTool], messages: list[BaseMessage], name: str, args: dict[str, Any]
+) -> None:
+    call = {"name": name, "args": args, "id": f"forced-{uuid.uuid4().hex[:8]}"}
+    messages.append(AIMessage(content="", tool_calls=[call]))
+    messages.append(_tool_message(by_name, call))
+
+
+def _enforce(
+    model: Any,
+    name: str,
+    by_name: dict[str, StructuredTool],
+    messages: list[BaseMessage],
+    specialist: Specialist,
+    emit: Emit,
+) -> bool:
+    """Exécute l'outil décisif à la place du modèle. Retourne False si impossible.
+
+    Les outils d'analyse se contentent du contexte injecté. Pour SQL, le modèle
+    n'a qu'à *écrire* la requête en texte libre, ce que les petits modèles font
+    bien mieux qu'un appel de fonction ; le serveur MCP la valide (lecture seule).
+    """
+    args: dict[str, Any] = {}
+    if name == "run_readonly_sql":
+        if "describe_schema" in by_name and "describe_schema" not in _called(messages):
+            _append_call(by_name, messages, "describe_schema", {})
+        sql = extract_sql(_text(model.invoke([*messages, HumanMessage(SQL_ONLY)])))
+        if not sql:
+            return False
+        args = {"query": sql}
+    emit({"type": "enforced_tool", "agent": specialist.id, "tool": name, "arguments": args})
+    _append_call(by_name, messages, name, args)
+    messages.append(HumanMessage(CONCLUDE))
+    return True
+
+
+def _tool_message(by_name: dict[str, StructuredTool], call: dict[str, Any]) -> ToolMessage:
+    content = _execute(by_name, call)
+    failed = content.startswith("Erreur") or '>{"error":' in content
+    return ToolMessage(content, tool_call_id=call["id"], status="error" if failed else "success")
 
 
 def _execute(by_name: dict[str, StructuredTool], call: dict[str, Any]) -> str:
